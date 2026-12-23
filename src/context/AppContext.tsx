@@ -107,6 +107,7 @@ interface AppContextValue {
 
   // Auth
   login: (email: string, password: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  registerMember: (fullName: string, email: string, password: string) => Promise<{ ok: true; needsEmailConfirmation: boolean } | { ok: false; error: string }>;
   logout: () => Promise<void>;
   requestPasswordReset: (email: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   completePasswordUpdate: (newPassword: string) => Promise<{ ok: true } | { ok: false; error: string }>;
@@ -461,6 +462,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     },
     [currentUser, data.reports, data.revisions]
+  );
+
+  const registerMember = useCallback(
+    async (fullName: string, email: string, password: string): Promise<{ ok: true; needsEmailConfirmation: boolean } | { ok: false; error: string }> => {
+      if (!supabase) return { ok: false, error: 'Supabase is not configured.' };
+      if (fullName.trim().length < 2) return { ok: false, error: 'Please enter your full name.' };
+      if (password.length < 8) return { ok: false, error: 'Password must be at least 8 characters.' };
+      const { data: authData, error } = await supabase.auth.signUp({
+        email: email.trim().toLowerCase(), password,
+        options: { data: { full_name: fullName.trim() }, emailRedirectTo: window.location.origin + '/team' },
+      });
+      if (error) return { ok: false, error: error.message };
+      if (authData.user && authData.session) {
+        setIsRecoveryMode(false); setSessionUserId(authData.user.id);
+      }
+      return { ok: true, needsEmailConfirmation: !authData.session };
+    },
+    []
   );
 
   const login = useCallback(
@@ -974,6 +993,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         getReportByDate,
         getRevisionsForReport,
         login,
+        registerMember,
         logout,
         requestPasswordReset,
         completePasswordUpdate,
