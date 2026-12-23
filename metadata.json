@@ -1,0 +1,6 @@
+{
+  "name": "INSPIRE FACEBOOK",
+  "description": "Team daily work reporting, review workflow, PNG report card generator, targets, leaderboard, and portfolio workspace for a Facebook content team. CREATE • TRACK • GROW.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
