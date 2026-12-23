@@ -45,7 +45,7 @@ function WorkspaceRouter() {
 
   if (!currentUser && route === 'home') return <PublicHomePage />;
 
-  if (!currentUser || route === 'login' || route === 'forgot-password' || route === 'set-password') {
+  if (!currentUser || route === 'login' || route === 'signup' || route === 'forgot-password' || route === 'set-password') {
     return <AuthViews />;
   }
 
