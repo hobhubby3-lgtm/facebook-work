@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { ShieldCheck } from 'lucide-react';
+import { Activity, BarChart3, ClipboardList, Download, Facebook, FolderKanban, ShieldCheck, Target, Trophy, Users } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 
 export function SettingsPage() {
-  const { data, updateSettings } = useApp();
+  const { data, updateSettings, navigate } = useApp();
   const [maxImageMb, setMaxImageMb] = useState(String(data.settings.maxImageMb));
   const [maxVideoMb, setMaxVideoMb] = useState(String(data.settings.maxVideoMb));
   const [maxBackdateDays, setMaxBackdateDays] = useState(String(data.settings.maxBackdateDays));
@@ -34,7 +34,33 @@ export function SettingsPage() {
   };
 
   return (
-    <div className="flex flex-col gap-6 max-w-3xl">
+    <div className="flex flex-col gap-6 max-w-6xl">
+      <div className="flex flex-col gap-2">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Administrator workspace</p>
+          <h2 className="mt-1 font-display text-2xl font-extrabold text-[#172554]">Admin Control Center</h2>
+          <p className="mt-1 text-sm text-[#64748B]">Manage the whole workspace from one place. Choose a section below to control team access, reports, goals, performance and connected pages.</p>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {[
+            { route: 'admin-dashboard' as const, title: 'Workspace dashboard', text: 'Overall activity and workspace summary', icon: Activity },
+            { route: 'team-members' as const, title: 'Team & access', text: 'Invite members, update roles and account status', icon: Users },
+            { route: 'admin-reports' as const, title: 'Reports & approvals', text: 'View submissions, review work and send feedback', icon: ClipboardList },
+            { route: 'daily-targets' as const, title: 'Targets & scoring', text: 'Set daily targets and performance weights', icon: Target },
+            { route: 'performance-analytics' as const, title: 'Analytics', text: 'Analyse team output and progress', icon: BarChart3 },
+            { route: 'leaderboard' as const, title: 'Leaderboard', text: 'Compare team performance', icon: Trophy },
+            { route: 'portfolio-management' as const, title: 'Portfolio manager', text: 'Manage published work and team portfolios', icon: FolderKanban },
+            { route: 'exports' as const, title: 'Data exports', text: 'Download reports and workspace data', icon: Download },
+            { route: 'facebook-integration' as const, title: 'Facebook pages', text: 'Register pages and assign them to members', icon: Facebook },
+          ].map(({ route, title, text, icon: Icon }) => (
+            <button key={route} type="button" onClick={() => navigate(route)} className="flex items-start gap-3 rounded-xl border border-[#E2E8F0] bg-white p-4 text-left transition hover:border-blue-200 hover:bg-blue-50/40 hover:shadow-sm">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#EFF6FF] text-[#2563EB]"><Icon className="h-5 w-5" /></span>
+              <span className="min-w-0 flex-1"><span className="block text-sm font-bold text-[#172554]">{title}</span><span className="mt-1 block text-xs leading-5 text-[#64748B]">{text}</span></span>
+              <span className="text-lg text-slate-300">›</span>
+            </button>
+          ))}
+        </div>
+      </div>
       <Card className="p-6">
         <h2 className="font-display text-lg font-bold text-[#172554] mb-1">Workspace Policy</h2>
         <p className="text-xs text-[#64748B] mb-5">
