@@ -34,6 +34,7 @@ interface NavItem {
 
 const ROUTE_TITLES: Record<AppRoute, string> = {
   login: 'Sign In',
+  signup: 'Create Team Account',
   'forgot-password': 'Forgot Password',
   'set-password': 'Set Password',
   'member-dashboard': 'Dashboard',
