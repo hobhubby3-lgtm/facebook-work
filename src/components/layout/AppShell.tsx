@@ -106,7 +106,7 @@ export function AppShell({
     { id: 'exports', label: 'Exports', icon: FileBarChart2 },
     { id: 'facebook-integration', label: 'Facebook Pages', icon: Share2 },
     { id: 'admin-notifications', label: 'Notifications', icon: Bell, badge: unreadNotificationCount },
-    { id: 'settings', label: 'Settings', icon: Settings },
+    { id: 'settings', label: 'Admin Control Center', icon: Settings },
   ];
 
   const navItems = isAdmin ? adminNav : memberNav;
