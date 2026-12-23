@@ -61,7 +61,7 @@ export function PublicHomePage() {
 
         <section id="workflow" className="bg-[#172554] px-5 py-16 text-white"><div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-8 md:flex-row md:items-center lg:px-3"><div><p className="text-xs font-bold uppercase tracking-[.2em] text-blue-300">Get started</p><h2 className="mt-3 text-3xl font-black">Your team's work, all in one place.</h2><p className="mt-3 max-w-xl text-sm leading-7 text-blue-100/80">Workspace access is private. Sign in with an account created by your administrator.</p></div><button onClick={openSignIn} className="shrink-0 rounded-xl bg-white px-6 py-3.5 text-sm font-bold text-[#172554] hover:bg-blue-50">Open workspace <ArrowRight className="ml-2 inline h-4 w-4"/></button></div></section>
       </main>
-      <footer className="border-t border-slate-200 bg-white px-5 py-7"><div className="mx-auto flex max-w-7xl flex-col justify-between gap-2 text-xs text-slate-500 sm:flex-row lg:px-3"><span className="font-bold text-[#172554]">INSPIRE FACEBOOK</span><span>Private team workspace · Create • Track • Grow</span></div></footer>
+      <footer className="border-t border-slate-200 bg-white px-5 py-7"><div className="mx-auto flex max-w-7xl flex-col justify-between gap-2 text-xs text-slate-500 sm:flex-row lg:px-3"><span className="font-bold text-[#172554]">INSPIRE FACEBOOK</span><span className="flex items-center gap-4"><a href="/team" className="hover:text-blue-700">Team Sign In</a><a href="/admin" className="hover:text-blue-700">Admin Portal</a><span>Private team workspace · Create • Track • Grow</span></span></div></footer>
     </div>
   );
 }
