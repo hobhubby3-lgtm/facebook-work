@@ -221,6 +221,7 @@ export interface WorkspaceData {
 export type AuthRoute = 'login' | 'forgot-password' | 'set-password';
 
 export type AppRoute =
+  | 'home'
   | AuthRoute
   // Member
   | 'member-dashboard'
