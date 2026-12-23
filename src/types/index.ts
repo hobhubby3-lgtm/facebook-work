@@ -218,7 +218,7 @@ export interface WorkspaceData {
   settings: WorkspaceSettings;
 }
 
-export type AuthRoute = 'login' | 'forgot-password' | 'set-password';
+export type AuthRoute = 'login' | 'signup' | 'forgot-password' | 'set-password';
 
 export type AppRoute =
   | 'home'
