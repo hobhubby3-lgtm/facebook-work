@@ -213,8 +213,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [isRecoveryMode, setIsRecoveryMode] = useState<boolean>(() => urlIndicatesPasswordFlow());
   const [route, setRoute] = useState<AppRoute>(() => {
     if (urlIndicatesPasswordFlow()) return 'set-password';
-    if (typeof window !== 'undefined' && window.location.pathname.replace(/\\/+$/, '') === '/admin') return 'login';
-    if (typeof window !== 'undefined' && window.location.pathname.replace(/\\/+$/, '') === '/team') return 'login';
+    if (typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/admin') return 'login';
+    if (typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/team') return 'login';
     return 'home';
   });
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -309,7 +309,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setRoute('home');
           return;
         }
-        const isAdminPortal = window.location.pathname.replace(/\\/+$/, '') === '/admin';
+        const isAdminPortal = window.location.pathname.replace(/\/+$/, '') === '/admin';
         if (isAdminPortal && profile.role !== 'admin') {
           await supabase.auth.signOut();
           setCurrentUser(null);
