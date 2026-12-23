@@ -210,7 +210,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [dataLoading, setDataLoading] = useState<boolean>(false);
   const [dataError, setDataError] = useState<string | null>(null);
   const [isRecoveryMode, setIsRecoveryMode] = useState<boolean>(() => urlIndicatesPasswordFlow());
-  const [route, setRoute] = useState<AppRoute>(() => (urlIndicatesPasswordFlow() ? 'set-password' : 'home'));
+  const [route, setRoute] = useState<AppRoute>(() => {
+    if (urlIndicatesPasswordFlow()) return 'set-password';
+    if (typeof window !== 'undefined' && window.location.pathname.replace(/\\/+$/, '') === '/admin') return 'login';
+    if (typeof window !== 'undefined' && window.location.pathname.replace(/\\/+$/, '') === '/team') return 'login';
+    return 'home';
+  });
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
@@ -374,6 +379,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       setRoute(nextRoute);
+      // Keep dedicated entry URLs for the public team and admin portals.
+      if (nextRoute === 'home') window.history.pushState({}, '', '/');
+      else if (nextRoute === 'login' && window.location.pathname !== '/admin') window.history.pushState({}, '', '/team');
       window.scrollTo({ top: 0, behavior: 'auto' });
     },
     [currentUser, toast]
@@ -475,6 +483,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSelectedReportId(null);
     setSelectedMemberId(null);
     setRoute('home');
+    window.history.pushState({}, '', '/');
   }, []);
 
   const requestPasswordReset = useCallback(
