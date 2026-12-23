@@ -223,7 +223,9 @@ export function AuthViews() {
                 </Button>
               </form>
 
-              <div className="mt-5 text-center text-xs text-[#64748B]">New team member? <button type="button" onClick={() => { setError(null); setNotice(null); setSignupComplete(false); navigate('signup'); }} className="font-semibold text-[#2563EB] hover:underline">Create an account</button></div>
+              {typeof window === 'undefined' || window.location.pathname.replace(/\\/+$/, '') !== '/admin' ? (
+                <div className="mt-5 text-center text-xs text-[#64748B]">New team member? <button type="button" onClick={() => { setError(null); setNotice(null); setSignupComplete(false); navigate('signup'); }} className="font-semibold text-[#2563EB] hover:underline">Create an account</button></div>
+              ) : null}
               <p className="text-[11px] text-[#64748B] mt-5 pt-5 border-t border-[#E2E8F0] leading-relaxed">Admin access is separate at /admin. Team accounts are securely saved in Supabase.</p>
             </>
           ) : null}
