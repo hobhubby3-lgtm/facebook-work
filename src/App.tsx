@@ -4,7 +4,6 @@ import { AppShell } from './components/layout/AppShell';
 import { ToastContainer } from './components/ui/Toast';
 import { AuthViews } from './pages/auth/AuthViews';
 import { PublicHomePage } from './pages/public/PublicHomePage';
-import { PublicHomePage } from './pages/public/PublicHomePage';
 import { MemberDashboard } from './pages/member/MemberDashboard';
 import { DailyReportPage } from './pages/member/DailyReportPage';
 import { PreviousReportsPage } from './pages/member/PreviousReportsPage';
@@ -43,8 +42,6 @@ function WorkspaceRouter() {
       </div>
     );
   }
-
-  if (!currentUser && route === 'home') return <PublicHomePage />;
 
   if (!currentUser && route === 'home') return <PublicHomePage />;
 
