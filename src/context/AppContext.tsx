@@ -300,7 +300,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setData(createEmptyWorkspaceData());
           setDataError('No workspace profile found for this account.');
           toast('No workspace profile found for this account.', 'error');
-          setRoute('login');
+          setRoute('home');
           return;
         }
         if (profile.status !== 'active') {
@@ -310,7 +310,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setData(createEmptyWorkspaceData());
           setDataError('This account has been deactivated. Contact your administrator.');
           toast('This account has been deactivated.', 'error');
-          setRoute('login');
+          setRoute('home');
           return;
         }
 
@@ -474,7 +474,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setData(createEmptyWorkspaceData());
     setSelectedReportId(null);
     setSelectedMemberId(null);
-    setRoute('login');
+    setRoute('home');
   }, []);
 
   const requestPasswordReset = useCallback(
