@@ -8,6 +8,7 @@ export function AuthViews() {
     route,
     navigate,
     login,
+    registerMember,
     requestPasswordReset,
     completePasswordUpdate,
     supabaseConfigured,
@@ -16,12 +17,14 @@ export function AuthViews() {
   } = useApp();
 
   const [email, setEmail] = useState('');
+  const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [signupComplete, setSignupComplete] = useState(false);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -32,6 +35,15 @@ export function AuthViews() {
     if (!res.ok) {
       setError(res.error);
     }
+  };
+
+  const handleSignup = async (e: React.FormEvent) => {
+    e.preventDefault(); setError(null); setNotice(null); setBusy(true);
+    const res = await registerMember(fullName, email, password);
+    setBusy(false);
+    if (!res.ok) { setError(res.error); return; }
+    setSignupComplete(true); setPassword('');
+    setNotice(res.needsEmailConfirmation ? 'Account saved. Verify your email using the confirmation link, then return here to sign in.' : 'Account created successfully. You can now sign in.');
   };
 
   const handleRequestReset = async (e: React.FormEvent) => {
@@ -211,10 +223,27 @@ export function AuthViews() {
                 </Button>
               </form>
 
-              <p className="text-[11px] text-[#64748B] mt-6 pt-5 border-t border-[#E2E8F0] leading-relaxed">
-                Team access is invitation-based. Ask your administrator to create your member account
-                and share your sign-in details. Administrator access is separate at /admin.
-              </p>
+              <div className="mt-5 text-center text-xs text-[#64748B]">New team member? <button type="button" onClick={() => { setError(null); setNotice(null); setSignupComplete(false); navigate('signup'); }} className="font-semibold text-[#2563EB] hover:underline">Create an account</button></div>
+              <p className="text-[11px] text-[#64748B] mt-5 pt-5 border-t border-[#E2E8F0] leading-relaxed">Admin access is separate at /admin. Team accounts are securely saved in Supabase.</p>
+            </>
+          ) : null}
+
+          {route === 'signup' ? (
+            <>
+              <button type="button" onClick={() => { setError(null); setNotice(null); setSignupComplete(false); navigate('login'); }} className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#64748B] hover:text-[#172554] mb-4 cursor-pointer"><ArrowLeft className="w-3.5 h-3.5" /> Back to sign in</button>
+              <h2 className="font-display text-2xl font-bold text-[#172554]">Create team account</h2>
+              <p className="text-sm text-[#64748B] mt-1">Register once. Your account profile is automatically saved to Supabase.</p>
+              {notice ? <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-[#14532D]" role="status">{notice}</div> : null}
+              {visibleError ? <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-[#7F1D1D]" role="alert">{visibleError}</div> : null}
+              {!signupComplete ? (
+                <form onSubmit={handleSignup} className="mt-6 flex flex-col gap-4">
+                  <div><label htmlFor="signup-name" className="block text-xs font-semibold text-[#1E293B] mb-1.5">Full Name</label><input id="signup-name" type="text" required minLength={2} autoComplete="name" value={fullName} onChange={e => setFullName(e.target.value)} placeholder="Your full name" className="w-full h-11 px-3 rounded-lg border border-[#E2E8F0] text-sm focus:border-[#2563EB] outline-none" /></div>
+                  <div><label htmlFor="signup-email" className="block text-xs font-semibold text-[#1E293B] mb-1.5">Email Address</label><input id="signup-email" type="email" required autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="name@example.com" className="w-full h-11 px-3 rounded-lg border border-[#E2E8F0] text-sm focus:border-[#2563EB] outline-none" /></div>
+                  <div><label htmlFor="signup-password" className="block text-xs font-semibold text-[#1E293B] mb-1.5">Create Password</label><input id="signup-password" type="password" required minLength={8} autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 8 characters" className="w-full h-11 px-3 rounded-lg border border-[#E2E8F0] text-sm focus:border-[#2563EB] outline-none" /></div>
+                  <Button type="submit" size="lg" className="w-full" disabled={busy || !supabaseConfigured}>{busy ? 'Creating account...' : 'Create Team Account'}</Button>
+                </form>
+              ) : <Button type="button" size="lg" className="w-full mt-5" onClick={() => { setSignupComplete(false); setNotice(null); navigate('login'); }}>Go to Sign In</Button>}
+              <p className="text-[11px] text-[#64748B] mt-6 pt-5 border-t border-[#E2E8F0] leading-relaxed">This form only creates Member accounts. Admin permissions cannot be selected during sign-up.</p>
             </>
           ) : null}
 
