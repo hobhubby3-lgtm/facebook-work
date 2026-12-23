@@ -138,7 +138,9 @@ export function AuthViews() {
               <div>
                 <h2 className="font-display text-2xl font-bold text-[#172554]">Sign in</h2>
                 <p className="text-sm text-[#64748B] mt-1">
-                  Invite-only workspace. Public sign-ups are disabled.
+                  {typeof window !== 'undefined' && window.location.pathname.replace(/\\/+$/, '') === '/admin'
+                    ? 'Administrator portal · authorised admin account only.'
+                    : 'Team member portal · sign in with the account provided by your administrator.'}
                 </p>
               </div>
 
@@ -210,9 +212,8 @@ export function AuthViews() {
               </form>
 
               <p className="text-[11px] text-[#64748B] mt-6 pt-5 border-t border-[#E2E8F0] leading-relaxed">
-                Need access? Ask your workspace administrator to send you an email invitation from
-                Team Members. All reports and proof files are protected by Row Level Security and
-                private storage buckets.
+                Team access is invitation-based. Ask your administrator to create your member account
+                and share your sign-in details. Administrator access is separate at /admin.
               </p>
             </>
           ) : null}
