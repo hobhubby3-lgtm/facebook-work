@@ -210,7 +210,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [dataLoading, setDataLoading] = useState<boolean>(false);
   const [dataError, setDataError] = useState<string | null>(null);
   const [isRecoveryMode, setIsRecoveryMode] = useState<boolean>(() => urlIndicatesPasswordFlow());
-  const [route, setRoute] = useState<AppRoute>(() => (urlIndicatesPasswordFlow() ? 'set-password' : 'login'));
+  const [route, setRoute] = useState<AppRoute>(() => (urlIndicatesPasswordFlow() ? 'set-password' : 'home'));
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
@@ -275,7 +275,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setDataError(null);
         setAuthLoading(false);
         if (!recoveryRef.current) {
-          setRoute('login');
+          setRoute('home');
         }
       }
     });
@@ -322,7 +322,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setRoute('set-password');
         } else if (navigateOnAuthRoute) {
           setRoute((prev) => {
-            if (prev === 'login' || prev === 'forgot-password' || prev === 'set-password') {
+            if (prev === 'home' || prev === 'login' || prev === 'forgot-password' || prev === 'set-password') {
               return profile.role === 'admin' ? 'admin-dashboard' : 'member-dashboard';
             }
             if (profile.role !== 'admin' && ADMIN_ONLY_ROUTES.includes(prev)) {
