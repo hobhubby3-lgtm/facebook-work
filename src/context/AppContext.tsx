@@ -308,6 +308,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setRoute('home');
           return;
         }
+        const isAdminPortal = window.location.pathname.replace(/\\/+$/, '') === '/admin';
+        if (isAdminPortal && profile.role !== 'admin') {
+          await supabase.auth.signOut();
+          setCurrentUser(null);
+          setSessionUserId(null);
+          setData(createEmptyWorkspaceData());
+          setDataError('This is the administrator portal. Please use the team sign-in page.');
+          setRoute('login');
+          return;
+        }
         if (profile.status !== 'active') {
           await supabase.auth.signOut();
           setCurrentUser(null);
