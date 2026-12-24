@@ -26,7 +26,6 @@ export function PublicHomePage() {
             <a href="#workflow" className="hover:text-blue-700">How it works</a>
           </nav>
           <div className="hidden items-center gap-3 md:flex">
-            <a href="/admin" className="rounded-lg border border-blue-200 px-4 py-2.5 text-sm font-semibold text-blue-700 hover:bg-blue-50">Admin Panel</a>
             <button onClick={openSignIn} className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700">Workspace sign in <ArrowRight className="ml-2 inline h-4 w-4" /></button>
           </div>
           <button onClick={() => setMenuOpen(v => !v)} className="rounded-lg border border-slate-200 p-2 text-slate-700 md:hidden" aria-label="Open menu">{menuOpen ? <X className="h-5 w-5"/> : <Menu className="h-5 w-5"/>}</button>
@@ -43,7 +42,6 @@ export function PublicHomePage() {
               <p className="mt-6 max-w-xl text-base leading-8 text-slate-600">INSPIRE FACEBOOK brings your team's daily activity reports, proof of work, performance targets and admin reviews together in one organised workspace.</p>
               <div className="mt-9 flex flex-col gap-3 sm:flex-row">
                 <button onClick={openSignIn} className="rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-600/20 hover:bg-blue-700">Sign in to workspace <ArrowRight className="ml-2 inline h-4 w-4"/></button>
-                <a href="/admin" className="rounded-xl border border-blue-200 bg-white px-6 py-3.5 text-center text-sm font-bold text-blue-700 hover:bg-blue-50">Open Admin Panel</a>
                 <a href="#features" className="rounded-xl border border-slate-200 bg-white px-6 py-3.5 text-center text-sm font-bold text-slate-700 hover:border-blue-200 hover:text-blue-700">Explore features <ChevronRight className="ml-1 inline h-4 w-4"/></a>
               </div>
               <div className="mt-8 flex flex-wrap gap-x-6 gap-y-3 text-xs font-medium text-slate-500"><span><CheckCircle2 className="mr-1.5 inline h-4 w-4 text-emerald-600"/>Admin & member roles</span><span><CheckCircle2 className="mr-1.5 inline h-4 w-4 text-emerald-600"/>Daily report history</span><span><CheckCircle2 className="mr-1.5 inline h-4 w-4 text-emerald-600"/>Secure team access</span></div>
@@ -63,7 +61,7 @@ export function PublicHomePage() {
 
         <section id="workflow" className="bg-[#172554] px-5 py-16 text-white"><div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-8 md:flex-row md:items-center lg:px-3"><div><p className="text-xs font-bold uppercase tracking-[.2em] text-blue-300">Get started</p><h2 className="mt-3 text-3xl font-black">Your team's work, all in one place.</h2><p className="mt-3 max-w-xl text-sm leading-7 text-blue-100/80">Workspace access is private. Sign in with an account created by your administrator.</p></div><button onClick={openSignIn} className="shrink-0 rounded-xl bg-white px-6 py-3.5 text-sm font-bold text-[#172554] hover:bg-blue-50">Open workspace <ArrowRight className="ml-2 inline h-4 w-4"/></button></div></section>
       </main>
-      <footer className="border-t border-slate-200 bg-white px-5 py-7"><div className="mx-auto flex max-w-7xl flex-col justify-between gap-2 text-xs text-slate-500 sm:flex-row lg:px-3"><span className="font-bold text-[#172554]">INSPIRE FACEBOOK</span><span className="flex items-center gap-4"><a href="/team" className="hover:text-blue-700">Team Sign In</a><a href="/admin" className="hover:text-blue-700">Admin Portal</a><span>Private team workspace · Create • Track • Grow</span></span></div></footer>
+      <footer className="border-t border-slate-200 bg-white px-5 py-7"><div className="mx-auto flex max-w-7xl flex-col justify-between gap-2 text-xs text-slate-500 sm:flex-row lg:px-3"><span className="font-bold text-[#172554]">INSPIRE FACEBOOK</span><span className="flex items-center gap-4"><a href="/team" className="hover:text-blue-700">Team Sign In</a><span>Private team workspace · Create • Track • Grow</span></span></div></footer>
     </div>
   );
 }
