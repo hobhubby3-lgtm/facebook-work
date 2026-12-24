@@ -48,9 +48,20 @@ export const ACTIVITY_METADATA: ActivityMeta[] = [
   { key: 'thumbnailsDesigned', label: 'Thumbnails & Designs', shortLabel: 'Designs', group: 'Design', defaultTarget: 4, defaultWeight: 6 },
 ];
 
+export interface ReportFormField {
+  key: string;
+  label: string;
+  shortLabel: string;
+  group: ActivityGroup;
+  defaultTarget: number;
+  defaultWeight: number;
+  hidden?: boolean;
+  isCustom?: boolean;
+}
+
 export const ACTIVITY_GROUPS: ActivityGroup[] = ['Video', 'Posts', 'Sharing', 'Engagement', 'Design'];
 
-export type ReportCounts = Record<ActivityKey, number>;
+export type ReportCounts = Record<string, number>;
 
 export interface Profile {
   id: string;
@@ -122,13 +133,13 @@ export interface DailyReport {
 export interface DailyTarget {
   id: string;
   memberId: string;
-  activityType: ActivityKey;
+  activityType: string;
   targetCount: number;
   effectiveDate: string;
 }
 
 export interface ScoringWeight {
-  activityType: ActivityKey;
+  activityType: string;
   weight: number;
 }
 
@@ -158,7 +169,23 @@ export type NotificationCategory =
   | 'feedback'
   | 'target'
   | 'proof'
-  | 'team';
+  | 'team'
+  | 'announcement';
+
+export type AnnouncementPriority = 'normal' | 'important' | 'urgent';
+export type AnnouncementAudience = 'all' | 'members' | 'admins';
+
+export interface Announcement {
+  id: string;
+  title: string;
+  message: string;
+  priority: AnnouncementPriority;
+  targetAudience: AnnouncementAudience;
+  isPinned: boolean;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface AppNotification {
   id: string;
@@ -177,7 +204,16 @@ export interface AuditLog {
   actorId: string;
   actorName: string;
   action: string;
-  entityType: 'report' | 'member' | 'target' | 'weights' | 'portfolio' | 'settings' | 'facebook';
+  entityType:
+    | 'report'
+    | 'member'
+    | 'target'
+    | 'weights'
+    | 'weight'
+    | 'portfolio'
+    | 'settings'
+    | 'facebook'
+    | 'announcement';
   entityId: string;
   details: string;
   createdAt: string;
@@ -196,11 +232,14 @@ export interface FacebookPage {
 export interface WorkspaceSettings {
   organizationName: string;
   tagline: string;
+  logoUrl: string;
+  logoPath: string | null;
   timezone: string;
   maxImageMb: number;
   maxVideoMb: number;
   allowEditWhileSubmitted: boolean;
   maxBackdateDays: number;
+  reportFormFields: ReportFormField[];
   metaAppConnected: boolean;
 }
 
@@ -213,6 +252,7 @@ export interface WorkspaceData {
   weights: ScoringWeight[];
   portfolio: PortfolioItem[];
   notifications: AppNotification[];
+  announcements: Announcement[];
   auditLogs: AuditLog[];
   facebookPages: FacebookPage[];
   settings: WorkspaceSettings;
@@ -246,25 +286,83 @@ export type AppRoute =
   | 'facebook-integration'
   | 'admin-notifications'
   | 'settings'
+  | 'audit-log'
   // Shared
   | 'report-details'
   | 'profile-settings';
 
-export function createEmptyCounts(): ReportCounts {
-  return {
-    videosEdited: 0,
-    reelsCreated: 0,
-    videosUploaded: 0,
-    textPosts: 0,
-    imagePosts: 0,
-    scheduledPosts: 0,
-    groupShares: 0,
-    pageShares: 0,
-    storyShares: 0,
-    commentsReplied: 0,
-    messagesReplied: 0,
-    thumbnailsDesigned: 0,
-  };
+export function getDefaultReportFields(): ReportFormField[] {
+  return ACTIVITY_METADATA.map((m) => ({
+    key: m.key,
+    label: m.label,
+    shortLabel: m.shortLabel,
+    group: m.group,
+    defaultTarget: m.defaultTarget,
+    defaultWeight: m.defaultWeight,
+    hidden: false,
+    isCustom: false,
+  }));
+}
+
+/**
+ * Merges configured reportFormFields from workspace settings with built-in defaults
+ * so existing built-in fields are always present (can be renamed or hidden) and custom
+ * fields are preserved cleanly.
+ */
+export function getEffectiveReportFields(
+  settings?: Pick<WorkspaceSettings, 'reportFormFields'> | null
+): ReportFormField[] {
+  const configured = settings?.reportFormFields;
+  if (!Array.isArray(configured) || configured.length === 0) {
+    return getDefaultReportFields();
+  }
+  const byKey = new Map<string, ReportFormField>();
+  for (const f of configured) {
+    if (f && typeof f.key === 'string' && /^[a-zA-Z0-9_]+$/.test(f.key)) {
+      byKey.set(f.key, {
+        key: f.key,
+        label: String(f.label || f.key),
+        shortLabel: String(f.shortLabel || f.label || f.key),
+        group: ACTIVITY_GROUPS.includes(f.group) ? f.group : 'Posts',
+        defaultTarget: Number.isFinite(Number(f.defaultTarget)) ? Math.max(0, Number(f.defaultTarget)) : 0,
+        defaultWeight: Number.isFinite(Number(f.defaultWeight)) ? Math.max(0, Number(f.defaultWeight)) : 1,
+        hidden: Boolean(f.hidden),
+        isCustom: Boolean(f.isCustom),
+      });
+    }
+  }
+  const merged: ReportFormField[] = [];
+  for (const base of ACTIVITY_METADATA) {
+    const ov = byKey.get(base.key);
+    if (ov) {
+      merged.push({ ...ov, isCustom: false });
+      byKey.delete(base.key);
+    } else {
+      merged.push({
+        key: base.key,
+        label: base.label,
+        shortLabel: base.shortLabel,
+        group: base.group,
+        defaultTarget: base.defaultTarget,
+        defaultWeight: base.defaultWeight,
+        hidden: false,
+        isCustom: false,
+      });
+    }
+  }
+  for (const custom of byKey.values()) {
+    merged.push({ ...custom, isCustom: true });
+  }
+  return merged;
+}
+
+export function createEmptyCounts(fields?: ReportFormField[]): ReportCounts {
+  const list = fields ?? ACTIVITY_METADATA;
+  const counts: ReportCounts = {};
+  for (const f of list) {
+    counts[f.key] = 0;
+  }
+  return counts;
 }
 
 export function formatMemberCode(memberNo: number): string {

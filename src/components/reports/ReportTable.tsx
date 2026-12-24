@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Eye, ImageDown, Pencil, Search } from 'lucide-react';
-import type { DailyReport, Profile, ReportStatus } from '../../types';
+import React, { useEffect, useMemo, useState } from 'react';
+import { CheckCircle2, ChevronLeft, ChevronRight, Eye, ImageDown, Pencil, RotateCcw, Search } from 'lucide-react';
+import type { DailyReport, Profile, ReportFormField, ReportStatus } from '../../types';
 import { formatDisplayDate } from '../../utils/date';
 import { sumTotalOutputs } from '../../utils/scoring';
-import { canMemberEditReport, STATUS_LABELS } from '../../utils/validation';
+import { canMemberEditReport, canTransitionStatus, STATUS_LABELS } from '../../utils/validation';
 import { ReportStatusBadge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
@@ -13,10 +13,14 @@ export function ReportTable({
   profilesById,
   viewerRole,
   allowEditWhileSubmitted = true,
+  fields,
   onView,
   onEdit,
   onPreviewPng,
   onReview,
+  onQuickApprove,
+  onQuickRequestChanges,
+  onFilteredChange,
   emptyTitle = 'No reports found',
   emptyDescription = 'No daily reports match the current filters.',
   emptyActionLabel,
@@ -27,10 +31,14 @@ export function ReportTable({
   profilesById: Record<string, Profile>;
   viewerRole: 'admin' | 'member';
   allowEditWhileSubmitted?: boolean;
+  fields?: ReportFormField[];
   onView: (report: DailyReport) => void;
   onEdit?: (report: DailyReport) => void;
   onPreviewPng: (report: DailyReport) => void;
   onReview?: (report: DailyReport) => void;
+  onQuickApprove?: (report: DailyReport) => void;
+  onQuickRequestChanges?: (report: DailyReport) => void;
+  onFilteredChange?: (filtered: DailyReport[]) => void;
   emptyTitle?: string;
   emptyDescription?: string;
   emptyActionLabel?: string;
@@ -65,6 +73,10 @@ export function ReportTable({
     });
   }, [reports, statusFilter, memberFilter, dateFrom, dateTo, search, profilesById]);
 
+  useEffect(() => {
+    onFilteredChange?.(filtered);
+  }, [filtered, onFilteredChange]);
+
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, totalPages);
   const paginated = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
@@ -81,8 +93,8 @@ export function ReportTable({
   return (
     <div className="flex flex-col gap-4">
       {/* Filter Toolbar */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-white p-4 rounded-xl border border-[#E2E8F0]">
-        <div className="relative sm:col-span-2 lg:col-span-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 bg-white p-4 rounded-xl border border-[#E2E8F0]">
+        <div className={`relative sm:col-span-2 ${viewerRole === 'admin' ? 'lg:col-span-2' : 'lg:col-span-3'}`}>
           <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
@@ -131,18 +143,18 @@ export function ReportTable({
               </option>
             ))}
           </select>
-        ) : (
-          <input
-            type="date"
-            value={dateFrom}
-            onChange={(e) => {
-              setDateFrom(e.target.value);
-              setPage(1);
-            }}
-            aria-label="From date"
-            className="h-10 px-3 rounded-lg border border-[#E2E8F0] text-sm text-[#1E293B] bg-white focus:border-[#2563EB] outline-none"
-          />
-        )}
+        ) : null}
+
+        <input
+          type="date"
+          value={dateFrom}
+          onChange={(e) => {
+            setDateFrom(e.target.value);
+            setPage(1);
+          }}
+          aria-label="From date"
+          className="h-10 px-3 rounded-lg border border-[#E2E8F0] text-sm text-[#1E293B] bg-white focus:border-[#2563EB] outline-none"
+        />
 
         <input
           type="date"
@@ -183,7 +195,7 @@ export function ReportTable({
       ) : (
         <div className="bg-white rounded-xl border border-[#E2E8F0] overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[720px]">
+            <table className="w-full text-left border-collapse min-w-[780px]">
               <thead>
                 <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[11px] font-semibold text-[#64748B]">
                   <th className="py-3 px-4">Date</th>
@@ -202,6 +214,10 @@ export function ReportTable({
                   const editable =
                     viewerRole === 'member' &&
                     canMemberEditReport(r.status, allowEditWhileSubmitted);
+                  const canApprove =
+                    viewerRole === 'admin' && onQuickApprove && canTransitionStatus(r.status, 'approved', 'admin');
+                  const canRequest =
+                    viewerRole === 'admin' && onQuickRequestChanges && canTransitionStatus(r.status, 'changes_requested', 'admin');
                   return (
                     <tr key={r.id} className="hover:bg-[#F8FAFC]/80 transition-colors">
                       <td className="py-3 px-4 whitespace-nowrap text-[#1E293B] font-medium">
@@ -216,7 +232,7 @@ export function ReportTable({
                         </td>
                       ) : null}
                       <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-[#172554]">
-                        {sumTotalOutputs(r.counts)}
+                        {sumTotalOutputs(r.counts, fields)}
                       </td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums text-[#475569]">
                         {r.workingHours}h
@@ -229,6 +245,30 @@ export function ReportTable({
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap text-right">
                         <div className="inline-flex items-center gap-1">
+                          {canApprove ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => onQuickApprove(r)}
+                              title="Approve report"
+                              aria-label={`Approve report ${r.reportCode}`}
+                              className="text-[#16A34A] hover:bg-green-50"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                            </Button>
+                          ) : null}
+                          {canRequest ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => onQuickRequestChanges(r)}
+                              title="Request changes"
+                              aria-label={`Request changes for ${r.reportCode}`}
+                              className="text-[#D97706] hover:bg-amber-50"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                            </Button>
+                          ) : null}
                           <Button
                             variant="ghost"
                             size="sm"

@@ -1,4 +1,11 @@
-import { ACTIVITY_METADATA, type DailyReport, type Profile, type ScoringWeight } from '../types';
+import {
+  ACTIVITY_METADATA,
+  type AuditLog,
+  type DailyReport,
+  type Profile,
+  type ReportFormField,
+  type ScoringWeight,
+} from '../types';
 import { calculateWeightedScore, sumTotalOutputs } from './scoring';
 import { sanitizeCsvCell, STATUS_LABELS } from './validation';
 
@@ -17,8 +24,10 @@ function triggerDownload(filename: string, csvContent: string) {
 export function buildReportsCsv(
   reports: DailyReport[],
   profilesById: Record<string, Profile>,
-  weights: ScoringWeight[]
+  weights: ScoringWeight[],
+  fields?: ReportFormField[]
 ): string {
+  const activeFields = fields && fields.length > 0 ? fields : ACTIVITY_METADATA;
   const headers = [
     'Report ID',
     'Date',
@@ -30,7 +39,7 @@ export function buildReportsCsv(
     'Target Completion %',
     'Weighted Score',
     'Total Outputs',
-    ...ACTIVITY_METADATA.map((m) => m.label),
+    ...activeFields.map((m) => m.label),
     'Work Description',
     'Other Tasks',
     'Challenges',
@@ -49,9 +58,9 @@ export function buildReportsCsv(
       r.workingHours,
       r.breakMinutes,
       r.targetCompletion,
-      calculateWeightedScore(r.counts, weights),
-      sumTotalOutputs(r.counts),
-      ...ACTIVITY_METADATA.map((m) => r.counts[m.key] ?? 0),
+      calculateWeightedScore(r.counts, weights, fields),
+      sumTotalOutputs(r.counts, fields),
+      ...activeFields.map((m) => r.counts[m.key] ?? 0),
       r.workDescription,
       r.otherTasks,
       r.challenges,
@@ -66,8 +75,10 @@ export function buildReportsCsv(
 export function buildMemberSummaryCsv(
   profiles: Profile[],
   reports: DailyReport[],
-  weights: ScoringWeight[]
+  weights: ScoringWeight[],
+  fields?: ReportFormField[]
 ): string {
+  const activeFields = fields && fields.length > 0 ? fields : ACTIVITY_METADATA;
   const headers = [
     'Member Name',
     'Email',
@@ -79,13 +90,13 @@ export function buildMemberSummaryCsv(
     'Avg Target %',
     'Total Outputs',
     'Weighted Score',
-    ...ACTIVITY_METADATA.map((m) => m.label),
+    ...activeFields.map((m) => m.label),
   ];
 
   const members = profiles.filter((p) => p.role === 'member');
   const rows = members.map((member) => {
     const mReports = reports.filter((r) => r.memberId === member.id && r.status !== 'draft');
-    const counts = ACTIVITY_METADATA.reduce(
+    const counts = activeFields.reduce(
       (acc, m) => {
         acc[m.key] = mReports.reduce((s, r) => s + (r.counts[m.key] || 0), 0);
         return acc;
@@ -107,12 +118,20 @@ export function buildMemberSummaryCsv(
       mReports.filter((r) => r.status === 'changes_requested').length,
       totalHours,
       avgTarget,
-      sumTotalOutputs(counts),
-      calculateWeightedScore(counts, weights),
-      ...ACTIVITY_METADATA.map((m) => counts[m.key] ?? 0),
+      sumTotalOutputs(counts, fields),
+      calculateWeightedScore(counts, weights, fields),
+      ...activeFields.map((m) => counts[m.key] ?? 0),
     ].map(sanitizeCsvCell);
   });
 
+  return [headers.map(sanitizeCsvCell).join(','), ...rows.map((row) => row.join(','))].join('\r\n');
+}
+
+export function buildAuditLogsCsv(logs: AuditLog[]): string {
+  const headers = ['Timestamp', 'Actor', 'Action', 'Entity Type', 'Entity ID', 'Details'];
+  const rows = logs.map((l) =>
+    [l.createdAt, l.actorName, l.action, l.entityType, l.entityId, l.details].map(sanitizeCsvCell)
+  );
   return [headers.map(sanitizeCsvCell).join(','), ...rows.map((row) => row.join(','))].join('\r\n');
 }
 
@@ -120,16 +139,22 @@ export function downloadReportsCsv(
   reports: DailyReport[],
   profilesById: Record<string, Profile>,
   weights: ScoringWeight[],
-  filename: string
+  filename: string,
+  fields?: ReportFormField[]
 ) {
-  triggerDownload(filename, buildReportsCsv(reports, profilesById, weights));
+  triggerDownload(filename, buildReportsCsv(reports, profilesById, weights, fields));
 }
 
 export function downloadMemberSummaryCsv(
   profiles: Profile[],
   reports: DailyReport[],
   weights: ScoringWeight[],
-  filename: string
+  filename: string,
+  fields?: ReportFormField[]
 ) {
-  triggerDownload(filename, buildMemberSummaryCsv(profiles, reports, weights));
+  triggerDownload(filename, buildMemberSummaryCsv(profiles, reports, weights, fields));
+}
+
+export function downloadAuditLogsCsv(logs: AuditLog[], filename: string) {
+  triggerDownload(filename, buildAuditLogsCsv(logs));
 }

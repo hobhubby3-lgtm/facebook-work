@@ -1,22 +1,43 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { toPng } from 'html-to-image';
 import { Download, RefreshCw, AlertCircle, CheckCircle2 } from 'lucide-react';
-import { ACTIVITY_METADATA, formatMemberCode, type DailyReport, type Profile } from '../../types';
+import {
+  formatMemberCode,
+  getEffectiveReportFields,
+  type DailyReport,
+  type Profile,
+  type WorkspaceSettings,
+} from '../../types';
 import { formatDisplayDate, formatTimeKarachi } from '../../utils/date';
 import { sumTotalOutputs } from '../../utils/scoring';
+import { isSafeHttpUrl } from '../../utils/validation';
 import { ReportStatusBadge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 
 export function ReportCardVisual({
   report,
   member,
+  settings,
   cardRef,
 }: {
   report: DailyReport;
   member: Profile;
+  settings?: WorkspaceSettings;
   cardRef?: React.RefObject<HTMLDivElement | null>;
 }) {
-  const totalOutputs = sumTotalOutputs(report.counts);
+  const allFields = getEffectiveReportFields(settings);
+  const visibleFields = allFields.filter((f) => !f.hidden || (report.counts[f.key] ?? 0) > 0);
+  const totalOutputs = sumTotalOutputs(report.counts, allFields);
+  const tz = settings?.timezone || 'Asia/Karachi';
+  const orgName = settings?.organizationName || 'INSPIRE FACEBOOK';
+  const tagline = settings?.tagline || 'CREATE • TRACK • GROW';
+  const logoUrl = settings?.logoUrl && isSafeHttpUrl(settings.logoUrl) ? settings.logoUrl : '';
+  const orgInitials = orgName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? '')
+    .join('');
   const clampedCompletion = Math.min(100, Math.max(0, report.targetCompletion));
 
   const initials = member.fullName
@@ -36,15 +57,23 @@ export function ReportCardVisual({
       <div className="bg-[#172554] text-white px-8 py-6 flex items-center justify-between gap-6">
         <div>
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-[#2563EB] flex items-center justify-center font-display font-extrabold text-sm tracking-tight">
-              IF
-            </div>
+            {logoUrl ? (
+              <img
+                src={logoUrl}
+                alt={orgName}
+                className="w-10 h-10 rounded-lg object-cover bg-white shrink-0"
+              />
+            ) : (
+              <div className="w-10 h-10 rounded-lg bg-[#2563EB] flex items-center justify-center font-display font-extrabold text-sm tracking-tight shrink-0">
+                {orgInitials || 'IF'}
+              </div>
+            )}
             <div>
               <h2 className="font-display text-xl font-extrabold tracking-tight leading-tight">
-                INSPIRE FACEBOOK
+                {orgName}
               </h2>
               <p className="text-[11px] font-medium tracking-[0.18em] text-blue-200 mt-0.5">
-                CREATE • TRACK • GROW
+                {tagline}
               </p>
             </div>
           </div>
@@ -93,7 +122,7 @@ export function ReportCardVisual({
           <div>
             <p className="text-[11px] text-[#64748B]">Submitted Time</p>
             <p className="font-mono text-xs font-semibold text-[#172554] tabular-nums mt-0.5">
-              {report.submittedAt ? `${formatTimeKarachi(report.submittedAt)} PKT` : 'Not submitted'}
+              {report.submittedAt ? formatTimeKarachi(report.submittedAt, tz) : 'Not submitted'}
             </p>
           </div>
           <div>
@@ -120,7 +149,7 @@ export function ReportCardVisual({
         </div>
 
         <div className="grid grid-cols-4 gap-3">
-          {ACTIVITY_METADATA.map((meta) => (
+          {visibleFields.map((meta) => (
             <div
               key={meta.key}
               className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-3"
@@ -199,8 +228,8 @@ export function ReportCardVisual({
 
       {/* Footer */}
       <div className="px-8 py-3.5 bg-[#F8FAFC] border-t border-[#E2E8F0] flex items-center justify-between text-[11px] text-[#64748B]">
-        <span>INSPIRE FACEBOOK · Team Performance Record</span>
-        <span className="font-mono tabular-nums">1600px Export · Asia/Karachi</span>
+        <span>{orgName} · Team Performance Record</span>
+        <span className="font-mono tabular-nums">1600px Export · {tz}</span>
       </div>
     </div>
   );
@@ -209,12 +238,14 @@ export function ReportCardVisual({
 export function ReportCardPngExporter({
   report,
   member,
+  settings,
   onPngSaved,
   getSignedPngUrl,
   autoGenerate = false,
 }: {
   report: DailyReport;
   member: Profile;
+  settings?: WorkspaceSettings;
   onPngSaved?: (dataUrl: string) => Promise<void> | void;
   getSignedPngUrl?: (pngPath: string) => Promise<string | null>;
   autoGenerate?: boolean;
@@ -322,7 +353,7 @@ export function ReportCardPngExporter({
       {/* Responsive Preview Wrapper */}
       <div className="overflow-x-auto pb-2 rounded-xl border border-[#E2E8F0] bg-[#F1F5F9] p-4 flex justify-start xl:justify-center">
         <div className="shrink-0 shadow-sm rounded-2xl overflow-hidden">
-          <ReportCardVisual report={report} member={member} cardRef={cardRef} />
+          <ReportCardVisual report={report} member={member} settings={settings} cardRef={cardRef} />
         </div>
       </div>
     </div>

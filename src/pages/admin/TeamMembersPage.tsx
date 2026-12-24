@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Eye, UserPlus } from 'lucide-react';
+import { Eye, Pencil, UserPlus } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { formatMemberCode, type UserRole } from '../../types';
+import { formatMemberCode, type Profile, type UserRole } from '../../types';
 import { formatDisplayDate } from '../../utils/date';
 import { UserStatusBadge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
@@ -9,7 +9,7 @@ import { Avatar, Card } from '../../components/ui/Card';
 import { Modal } from '../../components/ui/Modal';
 
 export function TeamMembersPage() {
-  const { data, currentUser, inviteMember, setMemberStatus, navigate } = useApp();
+  const { data, currentUser, inviteMember, setMemberStatus, updateMemberDetailsAdmin, navigate } = useApp();
   const [inviteOpen, setInviteOpen] = useState(false);
 
   const [fullName, setFullName] = useState('');
@@ -19,6 +19,14 @@ export function TeamMembersPage() {
   const [role, setRole] = useState<UserRole>('member');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Edit member modal
+  const [editing, setEditing] = useState<Profile | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editTitle, setEditTitle] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editRole, setEditRole] = useState<UserRole>('member');
+  const [editBusy, setEditBusy] = useState(false);
 
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,6 +46,28 @@ export function TeamMembersPage() {
     setInviteOpen(false);
   };
 
+  const openEdit = (p: Profile) => {
+    setEditing(p);
+    setEditName(p.fullName);
+    setEditTitle(p.title);
+    setEditPhone(p.phone);
+    setEditRole(p.role);
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editing) return;
+    setEditBusy(true);
+    await updateMemberDetailsAdmin(editing.id, {
+      fullName: editName,
+      title: editTitle,
+      phone: editPhone,
+      role: editing.id === currentUser?.id ? undefined : editRole,
+    });
+    setEditBusy(false);
+    setEditing(null);
+  };
+
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -52,7 +82,7 @@ export function TeamMembersPage() {
 
       <Card className="overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[700px]">
+          <table className="w-full text-left border-collapse min-w-[760px]">
             <thead>
               <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[11px] font-semibold text-[#64748B]">
                 <th className="py-3 px-4">Member</th>
@@ -93,6 +123,15 @@ export function TeamMembersPage() {
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => openEdit(p)}
+                          aria-label={`Edit ${p.fullName}`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Edit
+                        </Button>
                         <Button
                           variant="ghost"
                           size="sm"
@@ -213,6 +252,79 @@ export function TeamMembersPage() {
           </div>
         </form>
       </Modal>
+
+      <Modal
+        open={Boolean(editing)}
+        onClose={() => setEditing(null)}
+        title="Edit Member"
+        subtitle={editing ? `${editing.email} · Changes are enforced by PostgreSQL RLS and logged in Audit Log.` : undefined}
+      >
+        <form onSubmit={handleSaveEdit} className="flex flex-col gap-4">
+          <div>
+            <label htmlFor="ed-name" className="block text-xs font-semibold text-[#1E293B] mb-1">
+              Full Name
+            </label>
+            <input
+              id="ed-name"
+              type="text"
+              required
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+              className="w-full h-10 px-3 rounded-lg border border-[#E2E8F0] text-sm focus:border-[#2563EB] outline-none"
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="ed-title" className="block text-xs font-semibold text-[#1E293B] mb-1">
+                Role Title
+              </label>
+              <input
+                id="ed-title"
+                type="text"
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                className="w-full h-10 px-3 rounded-lg border border-[#E2E8F0] text-sm focus:border-[#2563EB] outline-none"
+              />
+            </div>
+            <div>
+              <label htmlFor="ed-role" className="block text-xs font-semibold text-[#1E293B] mb-1">
+                Access Role
+              </label>
+              <select
+                id="ed-role"
+                value={editRole}
+                disabled={editing?.id === currentUser?.id}
+                onChange={(e) => setEditRole(e.target.value as UserRole)}
+                className="w-full h-10 px-3 rounded-lg border border-[#E2E8F0] text-sm bg-white disabled:opacity-60 focus:border-[#2563EB] outline-none"
+              >
+                <option value="member">Member</option>
+                <option value="admin">Admin</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label htmlFor="ed-phone" className="block text-xs font-semibold text-[#1E293B] mb-1">
+              Phone
+            </label>
+            <input
+              id="ed-phone"
+              type="tel"
+              value={editPhone}
+              onChange={(e) => setEditPhone(e.target.value)}
+              className="w-full h-10 px-3 rounded-lg border border-[#E2E8F0] text-sm focus:border-[#2563EB] outline-none"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" onClick={() => setEditing(null)} disabled={editBusy}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={editBusy}>
+              {editBusy ? 'Saving...' : 'Save Changes'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }
+

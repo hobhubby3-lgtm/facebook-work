@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AlertCircle, ArrowLeft, CheckCircle2, Eye, EyeOff, Info, Lock, Mail } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { isSafeHttpUrl } from '../../utils/validation';
 import { Button } from '../../components/ui/Button';
 
 export function AuthViews() {
@@ -15,7 +16,18 @@ export function AuthViews() {
     supabaseConfigured,
     isRecoveryMode,
     dataError,
+    data,
   } = useApp();
+
+  const orgName = data.settings.organizationName || 'INSPIRE FACEBOOK';
+  const tagline = data.settings.tagline || 'CREATE • TRACK • GROW';
+  const logoUrl = data.settings.logoUrl && isSafeHttpUrl(data.settings.logoUrl) ? data.settings.logoUrl : '';
+  const orgInitials = orgName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? '')
+    .join('');
 
   const [email, setEmail] = useState('');
   const [fullName, setFullName] = useState('');
@@ -98,15 +110,23 @@ export function AuthViews() {
       <div className="lg:w-[44%] bg-[#172554] text-white p-8 lg:p-14 flex flex-col justify-between">
         <div>
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-[#2563EB] flex items-center justify-center font-display font-extrabold text-sm tracking-tight">
-              IF
-            </div>
+            {logoUrl ? (
+              <img
+                src={logoUrl}
+                alt={orgName}
+                className="w-10 h-10 rounded-lg object-cover bg-white shrink-0"
+              />
+            ) : (
+              <div className="w-10 h-10 rounded-lg bg-[#2563EB] flex items-center justify-center font-display font-extrabold text-sm tracking-tight shrink-0">
+                {orgInitials || 'IF'}
+              </div>
+            )}
             <span className="font-display text-lg font-extrabold tracking-tight">
-              INSPIRE FACEBOOK
+              {orgName}
             </span>
           </div>
           <p className="text-[11px] font-medium tracking-[0.2em] text-blue-200 mt-4">
-            CREATE • TRACK • GROW
+            {tagline}
           </p>
 
           <h1 className="font-display text-3xl lg:text-4xl font-extrabold tracking-tight leading-[1.15] mt-10 max-w-md text-balance">

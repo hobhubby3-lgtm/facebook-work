@@ -6,7 +6,7 @@ import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 
 export function ReportPreviewPage() {
-  const { currentUser, selectedReportId, getReportById, profilesById, saveReportPng, getSignedUrl, navigate, toast } = useApp();
+  const { currentUser, data, selectedReportId, getReportById, profilesById, saveReportPng, getSignedUrl, navigate, toast } = useApp();
 
   const report = selectedReportId ? getReportById(selectedReportId) : null;
   const member = report ? profilesById[report.memberId] : null;
@@ -47,6 +47,7 @@ export function ReportPreviewPage() {
       <ReportCardPngExporter
         report={report}
         member={member}
+        settings={data.settings}
         autoGenerate={true}
         getSignedPngUrl={(pngPath) => getSignedUrl('reports', pngPath)}
         onPngSaved={async (url) => {

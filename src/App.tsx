@@ -22,6 +22,7 @@ import { PortfolioManagementPage } from './pages/admin/PortfolioManagementPage';
 import { ExportsPage } from './pages/admin/ExportsPage';
 import { FacebookIntegrationPage } from './pages/admin/FacebookIntegrationPage';
 import { SettingsPage } from './pages/admin/SettingsPage';
+import { AuditLogPage } from './pages/admin/AuditLogPage';
 import { ReportDetailsPage } from './pages/shared/ReportDetailsPage';
 import { ReportPreviewPage } from './pages/shared/ReportPreviewPage';
 import { NotificationsPage } from './pages/shared/NotificationsPage';
@@ -111,6 +112,9 @@ function WorkspaceRouter() {
       break;
     case 'settings':
       view = <SettingsPage />;
+      break;
+    case 'audit-log':
+      view = <AuditLogPage />;
       break;
     case 'report-details':
       view = <ReportDetailsPage />;

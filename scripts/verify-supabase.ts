@@ -56,6 +56,8 @@ function anonClient() {
 async function main() {
   const createdUserIds: string[] = [];
   let createdPngPath: string | null = null;
+  let createdAnnouncementId: string | null = null;
+  let createdBrandPath: string | null = null;
 
   try {
     console.log('1) Creating temporary Admin, Member A, and Member B accounts...');
@@ -198,11 +200,116 @@ async function main() {
       'Member A MUST NOT edit an approved report'
     );
 
-    console.log('ALL SUPABASE RLS, CROSS-DEVICE, AND PRIVATE STORAGE CHECKS PASSED.');
+    console.log('6) Verifying admin-only settings, announcements, brand bucket, and append-only audit log...');
+    // Member A MUST NOT update workspace_settings
+    const { data: beforeSettings } = await adminService
+      .from('workspace_settings')
+      .select('organization_name')
+      .eq('id', 1)
+      .single();
+    const originalOrgName = beforeSettings?.organization_name || 'INSPIRE FACEBOOK';
+
+    const { error: memberSetErr } = await memberASession
+      .from('workspace_settings')
+      .update({ organization_name: 'HACKED ORG' })
+      .eq('id', 1);
+    const { data: afterMemberSet } = await adminService
+      .from('workspace_settings')
+      .select('organization_name')
+      .eq('id', 1)
+      .single();
+    assert.ok(
+      memberSetErr !== null || afterMemberSet?.organization_name === originalOrgName,
+      'Member A MUST NOT update workspace_settings'
+    );
+
+    // Member A MUST NOT create announcements or read audit_logs
+    const { error: memberAnnErr } = await memberASession.from('announcements').insert({
+      title: 'Unauthorized Notice',
+      message: 'Should be blocked by RLS.',
+      priority: 'normal',
+      target_audience: 'all',
+    });
+    assert.ok(memberAnnErr !== null, 'Member A MUST NOT insert announcements');
+
+    const { data: memberAudits } = await memberASession.from('audit_logs').select('id').limit(10);
+    assert.equal(memberAudits?.length ?? 0, 0, 'Member A MUST see 0 audit_logs rows');
+
+    // Member A MUST NOT upload to brand bucket
+    const { error: memberBrandErr } = await memberASession.storage
+      .from('brand')
+      .upload(`unauthorized-${runId}.png`, TINY_PNG, { contentType: 'image/png' });
+    assert.ok(memberBrandErr !== null, 'Member A MUST NOT upload to brand bucket');
+
+    // Admin updates workspace_settings & publishes announcement -> audit_logs trigger records both
+    const { error: adminSetErr } = await adminSession
+      .from('workspace_settings')
+      .update({ organization_name: `${originalOrgName}` })
+      .eq('id', 1);
+    assert.equal(adminSetErr, null, 'Admin should update workspace_settings');
+
+    const { data: ann, error: adminAnnErr } = await adminSession
+      .from('announcements')
+      .insert({
+        title: `RLS Verify Notice ${runId}`,
+        message: 'Testing announcement notification & audit triggers.',
+        priority: 'important',
+        target_audience: 'all',
+        created_by: adminId,
+      })
+      .select('id')
+      .single();
+    assert.equal(adminAnnErr, null, 'Admin should publish announcements');
+    createdAnnouncementId = ann?.id ?? null;
+
+    // Member A receives auto-notification for the announcement
+    const { data: memberNotifs } = await memberASession
+      .from('notifications')
+      .select('id, title, category')
+      .eq('category', 'announcement')
+      .ilike('title', `%${runId}%`);
+    assert.ok((memberNotifs?.length ?? 0) >= 1, 'Targeted member should receive announcement notification');
+
+    // Admin can upload to brand bucket
+    createdBrandPath = `verify-logo-${runId}.png`;
+    const { error: adminBrandErr } = await adminSession.storage
+      .from('brand')
+      .upload(createdBrandPath, TINY_PNG, { contentType: 'image/png', upsert: true });
+    assert.equal(adminBrandErr, null, 'Admin should upload to brand bucket');
+
+    // Audit log is readable by admin and append-only (no delete/update)
+    const { data: adminAudits } = await adminSession
+      .from('audit_logs')
+      .select('id, entity_type, action')
+      .eq('entity_type', 'announcement')
+      .order('created_at', { ascending: false })
+      .limit(5);
+    assert.ok((adminAudits?.length ?? 0) >= 1, 'Audit trigger should record announcement creation');
+
+    const sampleAuditId = adminAudits![0].id;
+    await adminSession.from('audit_logs').delete().eq('id', sampleAuditId);
+    const { data: stillExists } = await adminService
+      .from('audit_logs')
+      .select('id')
+      .eq('id', sampleAuditId)
+      .single();
+    assert.equal(stillExists?.id, sampleAuditId, 'audit_logs MUST be append-only (no delete allowed)');
+
+    console.log('ALL SUPABASE RLS, ADMIN ENFORCEMENT, CROSS-DEVICE, AND PRIVATE STORAGE CHECKS PASSED.');
   } finally {
     console.log('Cleaning up temporary verification users and objects...');
     if (createdPngPath) {
       await adminService.storage.from('reports').remove([createdPngPath]).catch(() => undefined);
+    }
+    if (createdBrandPath) {
+      await adminService.storage.from('brand').remove([createdBrandPath]).catch(() => undefined);
+    }
+    if (createdAnnouncementId) {
+      try {
+        await adminService.from('announcements').delete().eq('id', createdAnnouncementId);
+      } catch {
+        // Ignore cleanup failure
+      }
     }
     for (const id of createdUserIds) {
       await adminService.auth.admin.deleteUser(id).catch(() => undefined);

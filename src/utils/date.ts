@@ -1,11 +1,39 @@
 export const APP_TIMEZONE = 'Asia/Karachi';
 
+export const COMMON_TIMEZONES: string[] = [
+  'Asia/Karachi',
+  'UTC',
+  'Asia/Dubai',
+  'Asia/Kolkata',
+  'Asia/Dhaka',
+  'Asia/Riyadh',
+  'Asia/Singapore',
+  'Asia/Tokyo',
+  'Europe/London',
+  'Europe/Berlin',
+  'America/New_York',
+  'America/Chicago',
+  'America/Denver',
+  'America/Los_Angeles',
+  'Australia/Sydney',
+];
+
+function safeTz(tz?: string): string {
+  if (!tz) return APP_TIMEZONE;
+  try {
+    Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return tz;
+  } catch {
+    return APP_TIMEZONE;
+  }
+}
+
 /**
- * Returns today's date string (YYYY-MM-DD) in Asia/Karachi timezone.
+ * Returns today's date string (YYYY-MM-DD) in the configured workspace timezone.
  */
-export function getTodayKarachi(referenceDate: Date = new Date()): string {
+export function getTodayKarachi(referenceDate: Date = new Date(), timeZone?: string): string {
   const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: APP_TIMEZONE,
+    timeZone: safeTz(timeZone),
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -14,13 +42,13 @@ export function getTodayKarachi(referenceDate: Date = new Date()): string {
 }
 
 /**
- * Returns current time formatted neatly in Asia/Karachi.
+ * Returns current time formatted neatly in the configured workspace timezone.
  */
-export function formatTimeKarachi(isoOrDate: string | Date): string {
+export function formatTimeKarachi(isoOrDate: string | Date, timeZone?: string): string {
   const date = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate;
   if (Number.isNaN(date.getTime())) return '—';
   return new Intl.DateTimeFormat('en-US', {
-    timeZone: APP_TIMEZONE,
+    timeZone: safeTz(timeZone),
     hour: '2-digit',
     minute: '2-digit',
     hour12: true,
@@ -53,12 +81,12 @@ export function formatShortDate(dateStr: string): string {
   }).format(dt);
 }
 
-export function formatDateTimeKarachi(iso: string | null): string {
+export function formatDateTimeKarachi(iso: string | null, timeZone?: string): string {
   if (!iso) return '—';
   const dt = new Date(iso);
   if (Number.isNaN(dt.getTime())) return '—';
   return new Intl.DateTimeFormat('en-US', {
-    timeZone: APP_TIMEZONE,
+    timeZone: safeTz(timeZone),
     month: 'short',
     day: 'numeric',
     year: 'numeric',

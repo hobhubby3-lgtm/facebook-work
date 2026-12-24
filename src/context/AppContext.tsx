@@ -6,6 +6,7 @@ import {
   callInviteMemberApi,
   callMemberStatusApi,
   createEmptyWorkspaceData,
+  deleteAnnouncementDb,
   deletePortfolioItemDb,
   fetchOwnProfile,
   fetchWorkspaceForUser,
@@ -14,35 +15,40 @@ import {
   markNotificationReadDb,
   removeFacebookPageDb,
   reviewDailyReportDb,
+  saveAllDailyTargetsDb,
   saveScoringWeightsDb,
   syncReportAttachments,
   updateMemberDetailsAdminDb,
   updateOwnProfileDb,
   updateWorkspaceSettingsDb,
   uploadAvatarFileToStorage,
+  uploadBrandLogoToStorage,
   uploadProofFileToStorage,
   uploadReportPngToStorage,
+  upsertAnnouncementDb,
   upsertDailyReportRow,
   upsertDailyTargetDb,
   upsertPortfolioItemDb,
 } from '../lib/supabaseRepo';
-import type {
-  ActivityKey,
-  AppNotification,
-  AppRoute,
-  DailyReport,
-  FacebookPage,
-  PortfolioItem,
-  Profile,
-  ReportAttachment,
-  ReportCounts,
-  ReportRevision,
-  ReportStatus,
-  ScoringWeight,
-  UserRole,
-  UserStatus,
-  WorkspaceData,
-  WorkspaceSettings,
+import {
+  getEffectiveReportFields,
+  type AnnouncementAudience,
+  type AnnouncementPriority,
+  type AppNotification,
+  type AppRoute,
+  type DailyReport,
+  type FacebookPage,
+  type PortfolioItem,
+  type Profile,
+  type ReportAttachment,
+  type ReportCounts,
+  type ReportRevision,
+  type ReportStatus,
+  type ScoringWeight,
+  type UserRole,
+  type UserStatus,
+  type WorkspaceData,
+  type WorkspaceSettings,
 } from '../types';
 import { buildReportCode, getTodayKarachi } from '../utils/date';
 import { calculateTargetCompletion, getEffectiveTargetsForMember } from '../utils/scoring';
@@ -144,10 +150,18 @@ interface AppContextValue {
     role: UserRole;
   }) => Promise<{ ok: true; member: Profile } | { ok: false; error: string }>;
   setMemberStatus: (memberId: string, status: UserStatus) => Promise<void>;
-  updateMemberDetailsAdmin: (memberId: string, updates: { fullName: string; title: string; phone: string }) => Promise<void>;
+  updateMemberDetailsAdmin: (
+    memberId: string,
+    updates: { fullName: string; title: string; phone: string; role?: UserRole }
+  ) => Promise<void>;
 
   // Targets & weights (Admin only)
-  saveDailyTarget: (memberId: string, activityType: ActivityKey, targetCount: number, effectiveDate: string) => Promise<void>;
+  saveDailyTarget: (memberId: string, activityType: string, targetCount: number, effectiveDate: string) => Promise<void>;
+  saveAllDailyTargets: (
+    memberId: string,
+    targets: Array<{ activityType: string; targetCount: number }>,
+    effectiveDate: string
+  ) => Promise<void>;
   saveScoringWeights: (weights: ScoringWeight[]) => Promise<void>;
 
   // Portfolio
@@ -159,12 +173,22 @@ interface AppContextValue {
   ) => Promise<void>;
   deletePortfolioItem: (id: string) => Promise<void>;
 
-  // Notifications
+  // Notifications & Announcements
   markNotificationRead: (id: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
+  saveAnnouncement: (input: {
+    id?: string;
+    title: string;
+    message: string;
+    priority: AnnouncementPriority;
+    targetAudience: AnnouncementAudience;
+    isPinned: boolean;
+  }) => Promise<{ ok: true } | { ok: false; error: string }>;
+  deleteAnnouncement: (id: string) => Promise<void>;
 
   // Settings & Facebook Integration
   updateSettings: (updates: Partial<WorkspaceSettings>) => Promise<void>;
+  uploadBrandLogo: (file: File) => Promise<{ ok: true; filePath: string; publicUrl: string } | { ok: false; error: string }>;
   addFacebookPage: (page: Omit<FacebookPage, 'id' | 'syncStatus' | 'lastSyncedAt'>) => Promise<void>;
   assignFacebookPage: (pageDocId: string, memberId: string | null) => Promise<void>;
   removeFacebookPage: (pageDocId: string) => Promise<void>;
@@ -190,7 +214,53 @@ const ADMIN_ONLY_ROUTES: AppRoute[] = [
   'facebook-integration',
   'admin-notifications',
   'settings',
+  'audit-log',
 ];
+
+const ADMIN_PATH_TO_ROUTE: Record<string, AppRoute> = {
+  '/admin': 'admin-dashboard',
+  '/admin/team': 'team-members',
+  '/admin/reports': 'admin-reports',
+  '/admin/targets': 'daily-targets',
+  '/admin/portfolios': 'portfolio-management',
+  '/admin/analytics': 'performance-analytics',
+  '/admin/leaderboard': 'leaderboard',
+  '/admin/notifications': 'admin-notifications',
+  '/admin/settings': 'settings',
+  '/admin/audit': 'audit-log',
+  '/admin/exports': 'exports',
+  '/admin/facebook': 'facebook-integration',
+};
+
+const ROUTE_TO_ADMIN_PATH: Partial<Record<AppRoute, string>> = {
+  'admin-dashboard': '/admin',
+  'team-members': '/admin/team',
+  'member-details': '/admin/team',
+  'admin-reports': '/admin/reports',
+  'report-review': '/admin/reports',
+  'daily-targets': '/admin/targets',
+  'portfolio-management': '/admin/portfolios',
+  'performance-analytics': '/admin/analytics',
+  'leaderboard': '/admin/leaderboard',
+  'admin-notifications': '/admin/notifications',
+  'settings': '/admin/settings',
+  'audit-log': '/admin/audit',
+  'exports': '/admin/exports',
+  'facebook-integration': '/admin/facebook',
+};
+
+function isAdminPathname(pathname: string): boolean {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  return clean === '/admin' || clean.startsWith('/admin/');
+}
+
+function routeFromPathname(pathname: string): AppRoute {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  if (ADMIN_PATH_TO_ROUTE[clean]) return 'login';
+  if (clean.startsWith('/admin/')) return 'login';
+  if (clean === '/team') return 'login';
+  return 'home';
+}
 
 function urlIndicatesPasswordFlow(): boolean {
   if (typeof window === 'undefined') return false;
@@ -214,8 +284,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [isRecoveryMode, setIsRecoveryMode] = useState<boolean>(() => urlIndicatesPasswordFlow());
   const [route, setRoute] = useState<AppRoute>(() => {
     if (urlIndicatesPasswordFlow()) return 'set-password';
-    if (typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/admin') return 'login';
-    if (typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/team') return 'login';
+    if (typeof window !== 'undefined') return routeFromPathname(window.location.pathname);
     return 'home';
   });
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -310,7 +379,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setRoute('home');
           return;
         }
-        const isAdminPortal = window.location.pathname.replace(/\/+$/, '') === '/admin';
+        const isAdminPortal = isAdminPathname(window.location.pathname);
         if (isAdminPortal && profile.role !== 'admin') {
           await supabase.auth.signOut();
           setCurrentUser(null);
@@ -338,9 +407,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (recoveryRef.current) {
           setRoute('set-password');
         } else if (navigateOnAuthRoute) {
+          const cleanPath = window.location.pathname.replace(/\/+$/, '') || '/';
+          const requestedAdminRoute = ADMIN_PATH_TO_ROUTE[cleanPath];
           setRoute((prev) => {
-            if (prev === 'home' || prev === 'login' || prev === 'forgot-password' || prev === 'set-password') {
-              return profile.role === 'admin' ? 'admin-dashboard' : 'member-dashboard';
+            if (prev === 'home' || prev === 'login' || prev === 'signup' || prev === 'forgot-password' || prev === 'set-password') {
+              if (profile.role === 'admin') {
+                return requestedAdminRoute || 'admin-dashboard';
+              }
+              return 'member-dashboard';
             }
             if (profile.role !== 'admin' && ADMIN_ONLY_ROUTES.includes(prev)) {
               return 'member-dashboard';
@@ -378,6 +452,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return map;
   }, [data.profiles]);
 
+  // Sync browser back/forward navigation across /admin/*, /team, and /
+  useEffect(() => {
+    const onPopState = () => {
+      const clean = window.location.pathname.replace(/\/+$/, '') || '/';
+      if (!currentUser) {
+        setRoute(routeFromPathname(clean));
+        return;
+      }
+      if (currentUser.role === 'admin' && ADMIN_PATH_TO_ROUTE[clean]) {
+        setRoute(ADMIN_PATH_TO_ROUTE[clean]);
+      } else if (clean === '/') {
+        setRoute(currentUser.role === 'admin' ? 'admin-dashboard' : 'member-dashboard');
+      } else if (currentUser.role !== 'admin' && isAdminPathname(clean)) {
+        setRoute('member-dashboard');
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [currentUser]);
+
+  // Reflect configured workspace app name in browser tab title
+  useEffect(() => {
+    if (data.settings.organizationName) {
+      document.title = `${data.settings.organizationName} · Team Tracker`;
+    }
+  }, [data.settings.organizationName]);
+
   const navigate = useCallback(
     (nextRoute: AppRoute, opts?: { reportId?: string; reportDate?: string; memberId?: string }) => {
       if (opts?.reportId !== undefined) setSelectedReportId(opts.reportId);
@@ -391,9 +492,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       setRoute(nextRoute);
-      // Keep dedicated entry URLs for the public team and admin portals.
-      if (nextRoute === 'home') window.history.pushState({}, '', '/');
-      else if (nextRoute === 'login' && window.location.pathname !== '/admin') window.history.pushState({}, '', '/team');
+      const adminPath = ROUTE_TO_ADMIN_PATH[nextRoute];
+      if (nextRoute === 'home') {
+        if (window.location.pathname !== '/') window.history.pushState({}, '', '/');
+      } else if (nextRoute === 'login' && !isAdminPathname(window.location.pathname)) {
+        if (window.location.pathname !== '/team') window.history.pushState({}, '', '/team');
+      } else if (currentUser?.role === 'admin' && adminPath) {
+        if (window.location.pathname !== adminPath) window.history.pushState({}, '', adminPath);
+      }
       window.scrollTo({ top: 0, behavior: 'auto' });
     },
     [currentUser, toast]
@@ -656,6 +762,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, errors: {}, message: 'Please sign in first.' };
       }
 
+      const effectiveFields = getEffectiveReportFields(data.settings);
       const validation = validateDailyReport({
         reportDate: payload.reportDate,
         counts: payload.counts,
@@ -664,6 +771,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         workDescription: payload.workDescription,
         mode: payload.mode,
         settings: data.settings,
+        fields: effectiveFields,
       });
 
       if (!validation.valid) {
@@ -686,8 +794,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
-      const effTargets = getEffectiveTargetsForMember(currentUser.id, payload.reportDate, data.targets);
-      const completion = calculateTargetCompletion(payload.counts, effTargets);
+      const visibleFields = effectiveFields.filter((f) => !f.hidden);
+      const effTargets = getEffectiveTargetsForMember(currentUser.id, payload.reportDate, data.targets, visibleFields);
+      const completion = calculateTargetCompletion(payload.counts, effTargets, visibleFields);
       const nextStatus: ReportStatus = payload.mode === 'submit' ? 'submitted' : 'draft';
       const reportCode = targetExisting?.reportCode || buildReportCode(payload.reportDate, currentUser.memberNo);
 
@@ -819,7 +928,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateMemberDetailsAdmin = useCallback(
-    async (memberId: string, updates: { fullName: string; title: string; phone: string }) => {
+    async (memberId: string, updates: { fullName: string; title: string; phone: string; role?: UserRole }) => {
       if (!currentUser || currentUser.role !== 'admin') return;
       try {
         await updateMemberDetailsAdminDb(memberId, updates);
@@ -833,7 +942,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const saveDailyTarget = useCallback(
-    async (memberId: string, activityType: ActivityKey, targetCount: number, effectiveDate: string) => {
+    async (memberId: string, activityType: string, targetCount: number, effectiveDate: string) => {
       if (!currentUser || currentUser.role !== 'admin') return;
       try {
         await upsertDailyTargetDb(currentUser.id, currentUser.fullName, memberId, activityType, targetCount, effectiveDate);
@@ -841,6 +950,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toast('Daily target saved.', 'success');
       } catch (err) {
         toast('Could not save daily target.', 'error', err instanceof Error ? err.message : undefined);
+      }
+    },
+    [currentUser, refreshWorkspace, toast]
+  );
+
+  const saveAllDailyTargets = useCallback(
+    async (
+      memberId: string,
+      targets: Array<{ activityType: string; targetCount: number }>,
+      effectiveDate: string
+    ) => {
+      if (!currentUser || currentUser.role !== 'admin') return;
+      try {
+        await saveAllDailyTargetsDb(memberId, targets, effectiveDate);
+        await refreshWorkspace();
+        toast('All daily targets saved.', 'success');
+      } catch (err) {
+        toast('Could not save targets.', 'error', err instanceof Error ? err.message : undefined);
       }
     },
     [currentUser, refreshWorkspace, toast]
@@ -918,6 +1045,49 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     toast('All notifications marked as read.', 'info');
   }, [currentUser, toast]);
 
+  const saveAnnouncement = useCallback(
+    async (input: {
+      id?: string;
+      title: string;
+      message: string;
+      priority: AnnouncementPriority;
+      targetAudience: AnnouncementAudience;
+      isPinned: boolean;
+    }): Promise<{ ok: true } | { ok: false; error: string }> => {
+      if (!currentUser || currentUser.role !== 'admin') {
+        return { ok: false, error: 'Only administrators can manage announcements.' };
+      }
+      if (input.title.trim().length < 2 || input.message.trim().length < 2) {
+        return { ok: false, error: 'Enter both a title and message.' };
+      }
+      try {
+        await upsertAnnouncementDb(currentUser.id, input);
+        await refreshWorkspace();
+        toast(input.id ? 'Announcement updated.' : 'Announcement published.', 'success');
+        return { ok: true };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Could not save announcement.';
+        toast('Could not save announcement.', 'error', msg);
+        return { ok: false, error: msg };
+      }
+    },
+    [currentUser, refreshWorkspace, toast]
+  );
+
+  const deleteAnnouncement = useCallback(
+    async (id: string) => {
+      if (!currentUser || currentUser.role !== 'admin') return;
+      try {
+        await deleteAnnouncementDb(id);
+        await refreshWorkspace();
+        toast('Announcement deleted.', 'info');
+      } catch (err) {
+        toast('Could not delete announcement.', 'error', err instanceof Error ? err.message : undefined);
+      }
+    },
+    [currentUser, refreshWorkspace, toast]
+  );
+
   const updateSettings = useCallback(
     async (updates: Partial<WorkspaceSettings>) => {
       if (!currentUser || currentUser.role !== 'admin') return;
@@ -930,6 +1100,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [currentUser, refreshWorkspace, toast]
+  );
+
+  const uploadBrandLogo = useCallback(
+    async (file: File) => {
+      if (!currentUser || currentUser.role !== 'admin') {
+        return { ok: false as const, error: 'Only administrators can upload a logo.' };
+      }
+      if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+        return { ok: false as const, error: 'Upload a PNG, JPG, or WEBP image.' };
+      }
+      if (file.size > 2 * 1024 * 1024) {
+        return { ok: false as const, error: 'Logo file must be 2 MB or smaller.' };
+      }
+      try {
+        const res = await uploadBrandLogoToStorage(file);
+        return { ok: true as const, ...res };
+      } catch (err) {
+        return { ok: false as const, error: err instanceof Error ? err.message : 'Logo upload failed.' };
+      }
+    },
+    [currentUser]
   );
 
   const addFacebookPage = useCallback(
@@ -1021,12 +1212,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setMemberStatus,
         updateMemberDetailsAdmin,
         saveDailyTarget,
+        saveAllDailyTargets,
         saveScoringWeights,
         savePortfolioItem,
         deletePortfolioItem,
         markNotificationRead,
         markAllNotificationsRead,
+        saveAnnouncement,
+        deleteAnnouncement,
         updateSettings,
+        uploadBrandLogo,
         addFacebookPage,
         assignFacebookPage,
         removeFacebookPage,

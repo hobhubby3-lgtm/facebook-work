@@ -2,22 +2,34 @@ import {
   ACTIVITY_METADATA,
   createEmptyCounts,
   type ActivityGroup,
-  type ActivityKey,
   type DailyReport,
   type DailyTarget,
   type Profile,
   type ReportCounts,
+  type ReportFormField,
   type ScoringWeight,
 } from '../types';
 import { getMonthPrefix, getWeekStart, shiftDate } from './date';
 
+function resolveFields(fields?: ReportFormField[]): Array<{
+  key: string;
+  group: ActivityGroup;
+  defaultTarget: number;
+  defaultWeight: number;
+}> {
+  if (fields && fields.length > 0) return fields;
+  return ACTIVITY_METADATA;
+}
+
 export function getEffectiveTargetsForMember(
   memberId: string,
   dateStr: string,
-  allTargets: DailyTarget[]
+  allTargets: DailyTarget[],
+  fields?: ReportFormField[]
 ): ReportCounts {
-  const result = createEmptyCounts();
-  for (const meta of ACTIVITY_METADATA) {
+  const list = resolveFields(fields);
+  const result = createEmptyCounts(fields);
+  for (const meta of list) {
     result[meta.key] = meta.defaultTarget;
   }
 
@@ -32,9 +44,12 @@ export function getEffectiveTargetsForMember(
   return result;
 }
 
-export function getWeightMap(weights: ScoringWeight[]): Record<ActivityKey, number> {
-  const map = {} as Record<ActivityKey, number>;
-  for (const meta of ACTIVITY_METADATA) {
+export function getWeightMap(
+  weights: ScoringWeight[],
+  fields?: ReportFormField[]
+): Record<string, number> {
+  const map: Record<string, number> = {};
+  for (const meta of resolveFields(fields)) {
     map[meta.key] = meta.defaultWeight;
   }
   for (const w of weights) {
@@ -45,11 +60,14 @@ export function getWeightMap(weights: ScoringWeight[]): Record<ActivityKey, numb
   return map;
 }
 
-export function sumTotalOutputs(counts: ReportCounts): number {
-  return ACTIVITY_METADATA.reduce((sum, meta) => sum + (counts[meta.key] || 0), 0);
+export function sumTotalOutputs(counts: ReportCounts, fields?: ReportFormField[]): number {
+  return resolveFields(fields).reduce((sum, meta) => sum + (counts[meta.key] || 0), 0);
 }
 
-export function sumGroupOutputs(counts: ReportCounts): Record<ActivityGroup, number> {
+export function sumGroupOutputs(
+  counts: ReportCounts,
+  fields?: ReportFormField[]
+): Record<ActivityGroup, number> {
   const totals: Record<ActivityGroup, number> = {
     Video: 0,
     Posts: 0,
@@ -57,17 +75,18 @@ export function sumGroupOutputs(counts: ReportCounts): Record<ActivityGroup, num
     Engagement: 0,
     Design: 0,
   };
-  for (const meta of ACTIVITY_METADATA) {
+  for (const meta of resolveFields(fields)) {
     totals[meta.group] += counts[meta.key] || 0;
   }
   return totals;
 }
 
-export function aggregateCounts(reports: DailyReport[]): ReportCounts {
-  const acc = createEmptyCounts();
+export function aggregateCounts(reports: DailyReport[], fields?: ReportFormField[]): ReportCounts {
+  const list = resolveFields(fields);
+  const acc = createEmptyCounts(fields);
   for (const r of reports) {
-    for (const meta of ACTIVITY_METADATA) {
-      acc[meta.key] += r.counts[meta.key] || 0;
+    for (const meta of list) {
+      acc[meta.key] = (acc[meta.key] || 0) + (r.counts[meta.key] || 0);
     }
   }
   return acc;
@@ -79,11 +98,12 @@ export function aggregateCounts(reports: DailyReport[]): ReportCounts {
  */
 export function calculateTargetCompletion(
   counts: ReportCounts,
-  targets: ReportCounts
+  targets: ReportCounts,
+  fields?: ReportFormField[]
 ): number {
   let done = 0;
   let targetTotal = 0;
-  for (const meta of ACTIVITY_METADATA) {
+  for (const meta of resolveFields(fields)) {
     const t = Math.max(0, targets[meta.key] || 0);
     if (t > 0) {
       done += Math.max(0, counts[meta.key] || 0);
@@ -96,11 +116,12 @@ export function calculateTargetCompletion(
 
 export function calculateWeightedScore(
   counts: ReportCounts,
-  weights: ScoringWeight[]
+  weights: ScoringWeight[],
+  fields?: ReportFormField[]
 ): number {
-  const wMap = getWeightMap(weights);
+  const wMap = getWeightMap(weights, fields);
   let score = 0;
-  for (const meta of ACTIVITY_METADATA) {
+  for (const meta of resolveFields(fields)) {
     score += (counts[meta.key] || 0) * (wMap[meta.key] || 0);
   }
   return Math.round(score * 10) / 10;
@@ -141,7 +162,8 @@ export function buildLeaderboard(
   reports: DailyReport[],
   weights: ScoringWeight[],
   timeframe: Timeframe,
-  referenceToday: string
+  referenceToday: string,
+  fields?: ReportFormField[]
 ): LeaderboardEntry[] {
   const activeMembers = profiles.filter((p) => p.role === 'member' && p.status === 'active');
   const scoped = filterReportsByTimeframe(reports, timeframe, referenceToday).filter(
@@ -150,7 +172,7 @@ export function buildLeaderboard(
 
   const entries: LeaderboardEntry[] = activeMembers.map((member) => {
     const mReports = scoped.filter((r) => r.memberId === member.id);
-    const agg = aggregateCounts(mReports);
+    const agg = aggregateCounts(mReports, fields);
     const avgCompletion =
       mReports.length > 0
         ? Math.round(
@@ -165,8 +187,8 @@ export function buildLeaderboard(
       member,
       reportCount: mReports.length,
       approvedCount: mReports.filter((r) => r.status === 'approved').length,
-      totalOutputs: sumTotalOutputs(agg),
-      weightedScore: calculateWeightedScore(agg, weights),
+      totalOutputs: sumTotalOutputs(agg, fields),
+      weightedScore: calculateWeightedScore(agg, weights, fields),
       avgTargetCompletion: avgCompletion,
       totalHours,
     };
@@ -198,19 +220,20 @@ export interface DailyTrendPoint {
 export function buildDailyTrend(
   reports: DailyReport[],
   endDate: string,
-  days: number
+  days: number,
+  fields?: ReportFormField[]
 ): DailyTrendPoint[] {
   const points: DailyTrendPoint[] = [];
   for (let i = days - 1; i >= 0; i--) {
     const date = shiftDate(endDate, -i);
     const dayReports = reports.filter((r) => r.reportDate === date && r.status !== 'draft');
-    const agg = aggregateCounts(dayReports);
-    const groups = sumGroupOutputs(agg);
+    const agg = aggregateCounts(dayReports, fields);
+    const groups = sumGroupOutputs(agg, fields);
     const [, m, d] = date.split('-');
     points.push({
       date,
       label: `${m}/${d}`,
-      outputs: sumTotalOutputs(agg),
+      outputs: sumTotalOutputs(agg, fields),
       video: groups.Video,
       posts: groups.Posts,
       sharing: groups.Sharing,

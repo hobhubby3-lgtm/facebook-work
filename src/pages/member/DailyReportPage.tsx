@@ -14,11 +14,11 @@ import {
 import { useApp } from '../../context/AppContext';
 import {
   ACTIVITY_GROUPS,
-  ACTIVITY_METADATA,
   createEmptyCounts,
-  type ActivityKey,
+  getEffectiveReportFields,
   type ReportAttachment,
   type ReportCounts,
+  type ReportFormField,
 } from '../../types';
 import { formatDisplayDate, getTodayKarachi } from '../../utils/date';
 import {
@@ -38,10 +38,10 @@ import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { NumberField } from '../../components/ui/NumberField';
 
-function countsToRaw(counts: ReportCounts): Record<ActivityKey, string> {
-  const out = {} as Record<ActivityKey, string>;
-  for (const m of ACTIVITY_METADATA) {
-    out[m.key] = String(counts[m.key] ?? 0);
+function countsToRaw(counts: ReportCounts, fields: ReportFormField[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const f of fields) {
+    out[f.key] = String(counts[f.key] ?? 0);
   }
   return out;
 }
@@ -58,15 +58,19 @@ export function DailyReportPage() {
     toast,
   } = useApp();
 
-  const today = getTodayKarachi();
+  const tz = data.settings.timezone;
+  const allFields = useMemo(() => getEffectiveReportFields(data.settings), [data.settings]);
+  const visibleFields = useMemo(() => allFields.filter((f) => !f.hidden), [allFields]);
+
+  const today = getTodayKarachi(new Date(), tz);
   const [reportDate, setReportDate] = useState(selectedReportDate || today);
   const existing = useMemo(
     () => (currentUser ? getReportByDate(currentUser.id, reportDate) : null),
     [currentUser, getReportByDate, reportDate]
   );
 
-  const [rawCounts, setRawCounts] = useState<Record<ActivityKey, string>>(() =>
-    countsToRaw(existing?.counts ?? createEmptyCounts())
+  const [rawCounts, setRawCounts] = useState<Record<string, string>>(() =>
+    countsToRaw(existing?.counts ?? createEmptyCounts(allFields), allFields)
   );
   const [workingHours, setWorkingHours] = useState<string>(String(existing?.workingHours ?? 0));
   const [breakMinutes, setBreakMinutes] = useState<string>(String(existing?.breakMinutes ?? 0));
@@ -87,7 +91,7 @@ export function DailyReportPage() {
 
   // Sync form when date switches (opens existing report instead of duplicating!)
   useEffect(() => {
-    setRawCounts(countsToRaw(existing?.counts ?? createEmptyCounts()));
+    setRawCounts(countsToRaw(existing?.counts ?? createEmptyCounts(allFields), allFields));
     setWorkingHours(String(existing?.workingHours ?? 0));
     setBreakMinutes(String(existing?.breakMinutes ?? 0));
     setWorkDescription(existing?.workDescription ?? '');
@@ -98,7 +102,7 @@ export function DailyReportPage() {
     setAttachments(existing?.attachments ?? []);
     setErrors({});
     setAttachError(null);
-  }, [existing, reportDate]);
+  }, [existing, reportDate, allFields]);
 
   if (!currentUser) return null;
 
@@ -109,19 +113,20 @@ export function DailyReportPage() {
   const effectiveTargets = getEffectiveTargetsForMember(
     currentUser.id,
     reportDate,
-    data.targets
+    data.targets,
+    allFields
   );
 
-  const parsedCountsPreview = ACTIVITY_METADATA.reduce((acc, m) => {
-    const res = parseStrictNonNegativeInt(rawCounts[m.key]);
+  const parsedCountsPreview = visibleFields.reduce((acc, m) => {
+    const res = parseStrictNonNegativeInt(rawCounts[m.key] ?? '0');
     acc[m.key] = res.ok ? res.value : 0;
     return acc;
-  }, createEmptyCounts());
+  }, createEmptyCounts(allFields));
 
-  const liveTotalOutputs = sumTotalOutputs(parsedCountsPreview);
-  const liveCompletion = calculateTargetCompletion(parsedCountsPreview, effectiveTargets);
+  const liveTotalOutputs = sumTotalOutputs(parsedCountsPreview, allFields);
+  const liveCompletion = calculateTargetCompletion(parsedCountsPreview, effectiveTargets, allFields);
 
-  const handleCountChange = (key: ActivityKey, nextRaw: string) => {
+  const handleCountChange = (key: string, nextRaw: string) => {
     setRawCounts((prev) => ({ ...prev, [key]: nextRaw }));
     const res = parseStrictNonNegativeInt(nextRaw);
     setErrors((prev) => {
@@ -202,10 +207,15 @@ export function DailyReportPage() {
 
   const handleSubmit = async (mode: 'draft' | 'submit') => {
     const newErrors: Record<string, string> = {};
-    const finalCounts = createEmptyCounts();
+    const finalCounts = createEmptyCounts(allFields);
+    if (existing?.counts) {
+      for (const [k, v] of Object.entries(existing.counts)) {
+        finalCounts[k] = v;
+      }
+    }
 
-    for (const meta of ACTIVITY_METADATA) {
-      const parsed = parseStrictNonNegativeInt(rawCounts[meta.key]);
+    for (const meta of visibleFields) {
+      const parsed = parseStrictNonNegativeInt(rawCounts[meta.key] ?? '0');
       if (!parsed.ok) {
         newErrors[`counts.${meta.key}`] = parsed.error;
       } else {
@@ -272,7 +282,7 @@ export function DailyReportPage() {
         <div className="flex flex-wrap items-center gap-4">
           <div>
             <label htmlFor="report-date" className="block text-[11px] font-semibold text-[#64748B] mb-1">
-              Report Date (Asia/Karachi)
+              Report Date ({tz})
             </label>
             <input
               id="report-date"
@@ -348,7 +358,8 @@ export function DailyReportPage() {
       {/* Grouped Activity Counts: Video, Posts, Sharing, Engagement, Design */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {ACTIVITY_GROUPS.map((groupName) => {
-          const items = ACTIVITY_METADATA.filter((m) => m.group === groupName);
+          const items = visibleFields.filter((m) => m.group === groupName);
+          if (items.length === 0) return null;
           return (
             <Card key={groupName} className="p-5 flex flex-col gap-4">
               <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-2.5">
@@ -364,8 +375,8 @@ export function DailyReportPage() {
                     key={meta.key}
                     id={`count-${meta.key}`}
                     label={meta.label}
-                    value={rawCounts[meta.key]}
-                    target={effectiveTargets[meta.key]}
+                    value={rawCounts[meta.key] ?? '0'}
+                    target={effectiveTargets[meta.key] ?? meta.defaultTarget}
                     error={errors[`counts.${meta.key}`]}
                     disabled={isLocked}
                     onChange={(next) => handleCountChange(meta.key, next)}

@@ -1,7 +1,10 @@
 import {
   ACTIVITY_METADATA,
   createEmptyCounts,
-  type ActivityKey,
+  getDefaultReportFields,
+  type Announcement,
+  type AnnouncementAudience,
+  type AnnouncementPriority,
   type AppNotification,
   type AuditLog,
   type DailyReport,
@@ -12,6 +15,7 @@ import {
   type Profile,
   type ReportAttachment,
   type ReportCounts,
+  type ReportFormField,
   type ReportRevision,
   type ReportStatus,
   type ScoringWeight,
@@ -25,11 +29,14 @@ import { supabase } from './supabase';
 export const DEFAULT_WORKSPACE_SETTINGS: WorkspaceSettings = {
   organizationName: 'INSPIRE FACEBOOK',
   tagline: 'CREATE • TRACK • GROW',
+  logoUrl: '',
+  logoPath: null,
   timezone: 'Asia/Karachi',
   maxImageMb: 5,
   maxVideoMb: 50,
   allowEditWhileSubmitted: true,
   maxBackdateDays: 0,
+  reportFormFields: getDefaultReportFields(),
   metaAppConnected: false,
 };
 
@@ -40,7 +47,7 @@ export const DEFAULT_SCORING_WEIGHTS: ScoringWeight[] = ACTIVITY_METADATA.map((m
 
 export function createEmptyWorkspaceData(): WorkspaceData {
   return {
-    version: 2,
+    version: 3,
     profiles: [],
     reports: [],
     revisions: [],
@@ -48,9 +55,10 @@ export function createEmptyWorkspaceData(): WorkspaceData {
     weights: [...DEFAULT_SCORING_WEIGHTS],
     portfolio: [],
     notifications: [],
+    announcements: [],
     auditLogs: [],
     facebookPages: [],
-    settings: { ...DEFAULT_WORKSPACE_SETTINGS },
+    settings: { ...DEFAULT_WORKSPACE_SETTINGS, reportFormFields: getDefaultReportFields() },
   };
 }
 
@@ -65,9 +73,11 @@ function mapCounts(raw: unknown): ReportCounts {
   const counts = createEmptyCounts();
   if (!raw || typeof raw !== 'object') return counts;
   const record = raw as Record<string, unknown>;
-  for (const meta of ACTIVITY_METADATA) {
-    const val = Number(record[meta.key]);
-    counts[meta.key] = Number.isFinite(val) && val >= 0 ? Math.floor(val) : 0;
+  for (const [key, rawVal] of Object.entries(record)) {
+    if (/^[a-zA-Z0-9_]+$/.test(key)) {
+      const val = Number(rawVal);
+      counts[key] = Number.isFinite(val) && val >= 0 ? Math.floor(val) : 0;
+    }
   }
   return counts;
 }
@@ -153,7 +163,7 @@ function mapTarget(row: Record<string, unknown>): DailyTarget {
   return {
     id: String(row.id),
     memberId: String(row.member_id),
-    activityType: row.activity_type as ActivityKey,
+    activityType: String(row.activity_type),
     targetCount: Number(row.target_count || 0),
     effectiveDate: String(row.effective_date),
   };
@@ -161,7 +171,7 @@ function mapTarget(row: Record<string, unknown>): DailyTarget {
 
 function mapWeight(row: Record<string, unknown>): ScoringWeight {
   return {
-    activityType: row.activity_type as ActivityKey,
+    activityType: String(row.activity_type),
     weight: Number(row.weight || 0),
   };
 }
@@ -229,16 +239,36 @@ function mapFacebookPage(row: Record<string, unknown>): FacebookPage {
   };
 }
 
+function mapAnnouncement(row: Record<string, unknown>): Announcement {
+  const pri = row.priority === 'urgent' || row.priority === 'important' ? row.priority : 'normal';
+  const aud = row.target_audience === 'members' || row.target_audience === 'admins' ? row.target_audience : 'all';
+  return {
+    id: String(row.id),
+    title: String(row.title || ''),
+    message: String(row.message || ''),
+    priority: pri,
+    targetAudience: aud,
+    isPinned: Boolean(row.is_pinned),
+    createdBy: row.created_by ? String(row.created_by) : null,
+    createdAt: String(row.created_at || new Date().toISOString()),
+    updatedAt: String(row.updated_at || new Date().toISOString()),
+  };
+}
+
 function mapSettings(row: Record<string, unknown> | null): WorkspaceSettings {
-  if (!row) return { ...DEFAULT_WORKSPACE_SETTINGS };
+  if (!row) return { ...DEFAULT_WORKSPACE_SETTINGS, reportFormFields: getDefaultReportFields() };
+  const rawFields = Array.isArray(row.report_form_fields) ? (row.report_form_fields as ReportFormField[]) : [];
   return {
     organizationName: String(row.organization_name || DEFAULT_WORKSPACE_SETTINGS.organizationName),
     tagline: String(row.tagline || DEFAULT_WORKSPACE_SETTINGS.tagline),
+    logoUrl: String(row.logo_url || ''),
+    logoPath: row.logo_path ? String(row.logo_path) : null,
     timezone: String(row.timezone || DEFAULT_WORKSPACE_SETTINGS.timezone),
     maxImageMb: Number(row.max_image_mb ?? DEFAULT_WORKSPACE_SETTINGS.maxImageMb),
     maxVideoMb: Number(row.max_video_mb ?? DEFAULT_WORKSPACE_SETTINGS.maxVideoMb),
     allowEditWhileSubmitted: Boolean(row.allow_edit_while_submitted ?? true),
     maxBackdateDays: Number(row.max_backdate_days ?? 0),
+    reportFormFields: rawFields.length > 0 ? rawFields : getDefaultReportFields(),
     metaAppConnected: Boolean(row.meta_app_connected ?? false),
   };
 }
@@ -286,6 +316,7 @@ export async function fetchWorkspaceForUser(user: Profile): Promise<WorkspaceDat
     weightsRes,
     portfolioRes,
     notificationsRes,
+    announcementsRes,
     settingsRes,
     fbPagesRes,
     auditRes,
@@ -317,10 +348,16 @@ export async function fetchWorkspaceForUser(user: Profile): Promise<WorkspaceDat
       .select('*')
       .order('created_at', { ascending: false })
       .limit(200),
+    client
+      .from('announcements')
+      .select('*')
+      .order('is_pinned', { ascending: false })
+      .order('created_at', { ascending: false })
+      .limit(100),
     client.from('workspace_settings').select('*').eq('id', 1).maybeSingle(),
     client.from('connected_facebook_pages').select('*').order('created_at', { ascending: false }),
     isAdmin
-      ? client.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(200)
+      ? client.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(500)
       : Promise.resolve({ data: [], error: null }),
   ]);
 
@@ -350,7 +387,7 @@ export async function fetchWorkspaceForUser(user: Profile): Promise<WorkspaceDat
   const weights = weightsRows.length > 0 ? weightsRows.map(mapWeight) : [...DEFAULT_SCORING_WEIGHTS];
 
   return {
-    version: 2,
+    version: 3,
     profiles,
     reports,
     revisions: ((revisionsRes.data || []) as Record<string, unknown>[]).map(mapRevision),
@@ -358,6 +395,7 @@ export async function fetchWorkspaceForUser(user: Profile): Promise<WorkspaceDat
     weights,
     portfolio: ((portfolioRes.data || []) as Record<string, unknown>[]).map(mapPortfolio),
     notifications: ((notificationsRes.data || []) as Record<string, unknown>[]).map(mapNotification),
+    announcements: ((announcementsRes.data || []) as Record<string, unknown>[]).map(mapAnnouncement),
     auditLogs: ((auditRes.data || []) as Record<string, unknown>[]).map(mapAuditLog),
     facebookPages: ((fbPagesRes.data || []) as Record<string, unknown>[]).map(mapFacebookPage),
     settings: mapSettings((settingsRes.data || null) as Record<string, unknown> | null),
@@ -403,6 +441,21 @@ export async function uploadAvatarFileToStorage(
 
   const signedUrl = await getSignedStorageUrl('avatars', filePath);
   return { filePath, signedUrl };
+}
+
+export async function uploadBrandLogoToStorage(
+  file: File
+): Promise<{ filePath: string; publicUrl: string }> {
+  const client = requireClient();
+  const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+  const filePath = `workspace-logo-${Date.now()}.${ext}`;
+  const { error } = await client.storage.from('brand').upload(filePath, file, {
+    contentType: file.type,
+    upsert: true,
+  });
+  if (error) throw new Error(error.message);
+  const { data } = client.storage.from('brand').getPublicUrl(filePath);
+  return { filePath, publicUrl: data.publicUrl };
 }
 
 export async function uploadReportPngToStorage(
@@ -563,15 +616,6 @@ export async function reviewDailyReportDb(input: {
       feedback: input.feedback.trim(),
     });
   }
-
-  await client.from('audit_logs').insert({
-    actor_id: input.adminId,
-    actor_name: input.adminName,
-    action: `Reviewed report (${input.nextStatus})`,
-    entity_type: 'report',
-    entity_id: input.reportId,
-    details: `${input.reportCode} · ${input.feedback.trim() || 'No additional comment'}`,
-  });
 }
 
 export async function updateOwnProfileDb(
@@ -593,25 +637,26 @@ export async function updateOwnProfileDb(
 
 export async function updateMemberDetailsAdminDb(
   memberId: string,
-  updates: { fullName: string; title: string; phone: string }
+  updates: { fullName: string; title: string; phone: string; role?: UserRole }
 ): Promise<void> {
   const client = requireClient();
-  const { error } = await client
-    .from('profiles')
-    .update({
-      full_name: updates.fullName.trim(),
-      title: updates.title.trim(),
-      phone: updates.phone.trim(),
-    })
-    .eq('id', memberId);
+  const payload: Record<string, unknown> = {
+    full_name: updates.fullName.trim(),
+    title: updates.title.trim(),
+    phone: updates.phone.trim(),
+  };
+  if (updates.role === 'admin' || updates.role === 'member') {
+    payload.role = updates.role;
+  }
+  const { error } = await client.from('profiles').update(payload).eq('id', memberId);
   if (error) throw new Error(error.message);
 }
 
 export async function upsertDailyTargetDb(
-  adminId: string,
-  adminName: string,
+  _adminId: string,
+  _adminName: string,
   memberId: string,
-  activityType: ActivityKey,
+  activityType: string,
   targetCount: number,
   effectiveDate: string
 ): Promise<void> {
@@ -635,20 +680,37 @@ export async function upsertDailyTargetDb(
     category: 'target',
     related_route: 'daily-report',
   });
+}
 
-  await client.from('audit_logs').insert({
-    actor_id: adminId,
-    actor_name: adminName,
-    action: 'Updated daily target',
-    entity_type: 'target',
-    entity_id: memberId,
-    details: `${activityType} = ${safeCount} (from ${effectiveDate})`,
+export async function saveAllDailyTargetsDb(
+  memberId: string,
+  targets: Array<{ activityType: string; targetCount: number }>,
+  effectiveDate: string
+): Promise<void> {
+  const client = requireClient();
+  const rows = targets.map((t) => ({
+    member_id: memberId,
+    activity_type: t.activityType,
+    target_count: Math.max(0, Math.floor(t.targetCount)),
+    effective_date: effectiveDate,
+  }));
+  const { error } = await client
+    .from('daily_targets')
+    .upsert(rows, { onConflict: 'member_id,activity_type,effective_date' });
+  if (error) throw new Error(error.message);
+
+  await client.from('notifications').insert({
+    user_id: memberId,
+    title: 'Daily targets updated',
+    message: `Your daily targets were updated effective ${effectiveDate}.`,
+    category: 'target',
+    related_route: 'daily-report',
   });
 }
 
 export async function saveScoringWeightsDb(
-  adminId: string,
-  adminName: string,
+  _adminId: string,
+  _adminName: string,
   weights: ScoringWeight[]
 ): Promise<void> {
   const client = requireClient();
@@ -661,15 +723,6 @@ export async function saveScoringWeightsDb(
     .from('scoring_weights')
     .upsert(rows, { onConflict: 'activity_type' });
   if (error) throw new Error(error.message);
-
-  await client.from('audit_logs').insert({
-    actor_id: adminId,
-    actor_name: adminName,
-    action: 'Updated scoring weights',
-    entity_type: 'weights',
-    entity_id: 'scoring_weights',
-    details: 'Recalculated leaderboard scoring weights.',
-  });
 }
 
 export async function upsertPortfolioItemDb(
@@ -718,34 +771,65 @@ export async function markAllNotificationsReadDb(userId: string): Promise<void> 
   await client.from('notifications').update({ is_read: true }).eq('user_id', userId);
 }
 
-export async function updateWorkspaceSettingsDb(
+export async function upsertAnnouncementDb(
   adminId: string,
-  adminName: string,
+  input: {
+    id?: string;
+    title: string;
+    message: string;
+    priority: AnnouncementPriority;
+    targetAudience: AnnouncementAudience;
+    isPinned: boolean;
+  }
+): Promise<void> {
+  const client = requireClient();
+  const payload = {
+    title: input.title.trim(),
+    message: input.message.trim(),
+    priority: input.priority,
+    target_audience: input.targetAudience,
+    is_pinned: input.isPinned,
+    updated_at: new Date().toISOString(),
+  };
+  if (input.id) {
+    const { error } = await client.from('announcements').update(payload).eq('id', input.id);
+    if (error) throw new Error(error.message);
+  } else {
+    const { error } = await client
+      .from('announcements')
+      .insert({ ...payload, created_by: adminId });
+    if (error) throw new Error(error.message);
+  }
+}
+
+export async function deleteAnnouncementDb(id: string): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.from('announcements').delete().eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+export async function updateWorkspaceSettingsDb(
+  _adminId: string,
+  _adminName: string,
   updates: Partial<WorkspaceSettings>
 ): Promise<void> {
   const client = requireClient();
   const payload: Record<string, unknown> = { id: 1, updated_at: new Date().toISOString() };
-  if (updates.organizationName !== undefined) payload.organization_name = updates.organizationName;
-  if (updates.tagline !== undefined) payload.tagline = updates.tagline;
+  if (updates.organizationName !== undefined) payload.organization_name = updates.organizationName.trim();
+  if (updates.tagline !== undefined) payload.tagline = updates.tagline.trim();
+  if (updates.logoUrl !== undefined) payload.logo_url = updates.logoUrl.trim();
+  if (updates.logoPath !== undefined) payload.logo_path = updates.logoPath;
   if (updates.timezone !== undefined) payload.timezone = updates.timezone;
   if (updates.maxImageMb !== undefined) payload.max_image_mb = updates.maxImageMb;
   if (updates.maxVideoMb !== undefined) payload.max_video_mb = updates.maxVideoMb;
   if (updates.allowEditWhileSubmitted !== undefined)
     payload.allow_edit_while_submitted = updates.allowEditWhileSubmitted;
   if (updates.maxBackdateDays !== undefined) payload.max_backdate_days = updates.maxBackdateDays;
+  if (updates.reportFormFields !== undefined) payload.report_form_fields = updates.reportFormFields;
   if (updates.metaAppConnected !== undefined) payload.meta_app_connected = updates.metaAppConnected;
 
   const { error } = await client.from('workspace_settings').upsert(payload, { onConflict: 'id' });
   if (error) throw new Error(error.message);
-
-  await client.from('audit_logs').insert({
-    actor_id: adminId,
-    actor_name: adminName,
-    action: 'Updated workspace settings',
-    entity_type: 'settings',
-    entity_id: 'workspace',
-    details: Object.keys(updates).join(', '),
-  });
 }
 
 export async function addFacebookPageDb(

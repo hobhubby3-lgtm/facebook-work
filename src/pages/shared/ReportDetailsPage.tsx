@@ -1,7 +1,7 @@
 import React from 'react';
 import { ArrowLeft, ExternalLink, History, ImageDown, Paperclip, Pencil } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { ACTIVITY_GROUPS, ACTIVITY_METADATA } from '../../types';
+import { ACTIVITY_GROUPS, getEffectiveReportFields } from '../../types';
 import { formatDateTimeKarachi, formatDisplayDate } from '../../utils/date';
 import { sumTotalOutputs } from '../../utils/scoring';
 import { canMemberEditReport, isSafeHttpUrl } from '../../utils/validation';
@@ -40,6 +40,9 @@ export function ReportDetailsPage() {
   const member = profilesById[report.memberId];
   const isAdmin = currentUser.role === 'admin';
   const editable = !isAdmin && canMemberEditReport(report.status, data.settings.allowEditWhileSubmitted);
+  const tz = data.settings.timezone;
+  const allFields = getEffectiveReportFields(data.settings);
+  const visibleFields = allFields.filter((f) => !f.hidden || (report.counts[f.key] ?? 0) > 0);
 
   return (
     <div className="flex flex-col gap-6 max-w-5xl">
@@ -93,7 +96,7 @@ export function ReportDetailsPage() {
             </div>
             <p className="text-xs text-[#64748B] mt-1 font-mono tabular-nums">
               {report.reportCode} · {formatDisplayDate(report.reportDate)} · Submitted{' '}
-              {formatDateTimeKarachi(report.submittedAt)}
+              {formatDateTimeKarachi(report.submittedAt, tz)}
             </p>
           </div>
         </div>
@@ -102,7 +105,7 @@ export function ReportDetailsPage() {
           <div className="text-right">
             <p className="text-[11px] text-[#64748B]">Outputs</p>
             <p className="font-display text-xl font-bold text-[#172554] tabular-nums">
-              {sumTotalOutputs(report.counts)}
+              {sumTotalOutputs(report.counts, allFields)}
             </p>
           </div>
           <div className="text-right">
@@ -126,16 +129,17 @@ export function ReportDetailsPage() {
           <p className="text-sm text-[#78350F] mt-1">{report.feedback}</p>
           {report.reviewedAt ? (
             <p className="text-[11px] text-[#92400E]/80 mt-2">
-              Reviewed {formatDateTimeKarachi(report.reviewedAt)}
+              Reviewed {formatDateTimeKarachi(report.reviewedAt, tz)}
             </p>
           ) : null}
         </Card>
       ) : null}
 
-      {/* 12 Counts by Group */}
+      {/* Activity Counts by Group */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {ACTIVITY_GROUPS.map((grp) => {
-          const items = ACTIVITY_METADATA.filter((m) => m.group === grp);
+          const items = visibleFields.filter((m) => m.group === grp);
+          if (items.length === 0) return null;
           return (
             <Card key={grp} className="p-5">
               <h3 className="font-display text-sm font-bold text-[#172554] border-b border-[#E2E8F0] pb-2 mb-3">
@@ -252,7 +256,7 @@ export function ReportDetailsPage() {
                     {rev.oldStatus} → {rev.newStatus} · Previous hours: {rev.oldWorkingHours}h
                   </p>
                 </div>
-                <span className="font-mono text-[#64748B]">{formatDateTimeKarachi(rev.createdAt)}</span>
+                <span className="font-mono text-[#64748B]">{formatDateTimeKarachi(rev.createdAt, tz)}</span>
               </div>
             ))}
           </div>

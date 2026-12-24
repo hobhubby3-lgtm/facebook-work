@@ -1,7 +1,7 @@
 import {
   ACTIVITY_METADATA,
-  type ActivityKey,
   type ReportCounts,
+  type ReportFormField,
   type ReportStatus,
   type UserRole,
   type WorkspaceSettings,
@@ -55,7 +55,8 @@ export interface ReportValidationInput {
   breakMinutes: number;
   workDescription: string;
   mode: 'draft' | 'submit';
-  settings?: Pick<WorkspaceSettings, 'maxBackdateDays'>;
+  settings?: Pick<WorkspaceSettings, 'maxBackdateDays'> & Partial<Pick<WorkspaceSettings, 'timezone'>>;
+  fields?: ReportFormField[];
   today?: string;
 }
 
@@ -66,12 +67,13 @@ export interface ValidationResult {
 
 export function validateDailyReport(input: ReportValidationInput): ValidationResult {
   const errors: Record<string, string> = {};
-  const today = input.today ?? getTodayKarachi();
+  const tz = input.settings?.timezone || 'Asia/Karachi';
+  const today = input.today ?? getTodayKarachi(new Date(), tz);
 
   if (!isValidDateString(input.reportDate)) {
     errors.reportDate = 'Enter a valid date (YYYY-MM-DD).';
   } else if (input.reportDate > today) {
-    errors.reportDate = `Report date cannot be in the future (today in Asia/Karachi is ${today}).`;
+    errors.reportDate = `Report date cannot be in the future (today in ${tz} is ${today}).`;
   } else if (input.settings && input.settings.maxBackdateDays > 0) {
     const earliest = shiftDate(today, -input.settings.maxBackdateDays);
     if (input.reportDate < earliest) {
@@ -79,8 +81,13 @@ export function validateDailyReport(input: ReportValidationInput): ValidationRes
     }
   }
 
-  for (const meta of ACTIVITY_METADATA) {
-    const value = input.counts[meta.key as ActivityKey];
+  const fieldsToValidate =
+    input.fields && input.fields.length > 0
+      ? input.fields.filter((f) => !f.hidden)
+      : ACTIVITY_METADATA;
+
+  for (const meta of fieldsToValidate) {
+    const value = input.counts[meta.key] ?? 0;
     if (!isValidCountValue(value)) {
       errors[`counts.${meta.key}`] = `${meta.label} must be a whole number (0 or higher).`;
     }

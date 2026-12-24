@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowLeft, CheckCircle2, Clock, ExternalLink, ImageDown, Paperclip, RotateCcw } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { ACTIVITY_GROUPS, ACTIVITY_METADATA } from '../../types';
+import { ACTIVITY_GROUPS, getEffectiveReportFields } from '../../types';
 import { formatDateTimeKarachi, formatDisplayDate } from '../../utils/date';
 import { sumTotalOutputs } from '../../utils/scoring';
 import { isSafeHttpUrl } from '../../utils/validation';
@@ -12,6 +12,7 @@ import { EmptyState } from '../../components/ui/EmptyState';
 
 export function ReportReviewPage() {
   const {
+    data,
     selectedReportId,
     getReportById,
     getRevisionsForReport,
@@ -41,6 +42,9 @@ export function ReportReviewPage() {
   }
 
   const member = profilesById[report.memberId];
+  const tz = data.settings.timezone;
+  const allFields = getEffectiveReportFields(data.settings);
+  const visibleFields = allFields.filter((f) => !f.hidden || (report.counts[f.key] ?? 0) > 0);
 
   const handleAction = async (nextStatus: 'under_review' | 'approved' | 'changes_requested') => {
     setError(null);
@@ -95,7 +99,7 @@ export function ReportReviewPage() {
           <div className="text-right">
             <p className="text-[11px] text-[#64748B]">Outputs</p>
             <p className="font-display text-xl font-bold text-[#172554] tabular-nums">
-              {sumTotalOutputs(report.counts)}
+              {sumTotalOutputs(report.counts, allFields)}
             </p>
           </div>
           <div className="text-right">
@@ -153,7 +157,8 @@ export function ReportReviewPage() {
       {/* Submitted Counts */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {ACTIVITY_GROUPS.map((grp) => {
-          const items = ACTIVITY_METADATA.filter((m) => m.group === grp);
+          const items = visibleFields.filter((m) => m.group === grp);
+          if (items.length === 0) return null;
           return (
             <Card key={grp} className="p-4">
               <h4 className="font-display text-sm font-bold text-[#172554] border-b border-[#E2E8F0] pb-2 mb-2.5">
@@ -258,7 +263,7 @@ export function ReportReviewPage() {
                       {rev.action} · {rev.actorName}
                     </p>
                     <p className="text-[#64748B] font-mono mt-0.5">
-                      {rev.oldStatus} → {rev.newStatus} · {formatDateTimeKarachi(rev.createdAt)}
+                      {rev.oldStatus} → {rev.newStatus} · {formatDateTimeKarachi(rev.createdAt, tz)}
                     </p>
                   </div>
                 ))}

@@ -14,6 +14,7 @@ import {
   Menu,
   Settings,
   Share2,
+  ShieldCheck,
   Target,
   Trophy,
   UserCircle,
@@ -23,6 +24,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { AppRoute } from '../../types';
+import { isSafeHttpUrl } from '../../utils/validation';
 import { Avatar } from '../ui/Card';
 
 interface NavItem {
@@ -33,6 +35,7 @@ interface NavItem {
 }
 
 const ROUTE_TITLES: Record<AppRoute, string> = {
+  home: 'Home',
   login: 'Sign In',
   signup: 'Create Team Account',
   'forgot-password': 'Forgot Password',
@@ -45,19 +48,20 @@ const ROUTE_TITLES: Record<AppRoute, string> = {
   'my-portfolio': 'My Portfolio',
   'my-performance': 'My Performance',
   'member-notifications': 'Notifications',
-  'admin-dashboard': 'Admin Dashboard',
-  'admin-reports': 'Daily Reports',
+  'admin-dashboard': 'Admin Overview',
+  'admin-reports': 'Reports',
   'report-review': 'Report Review',
-  'team-members': 'Team Members',
+  'team-members': 'Team',
   'member-details': 'Member Details',
-  'daily-targets': 'Daily Targets',
-  'performance-analytics': 'Performance Analytics',
+  'daily-targets': 'Targets & Weights',
+  'performance-analytics': 'Analytics & Leaderboard',
   leaderboard: 'Leaderboard',
-  'portfolio-management': 'Portfolio Management',
+  'portfolio-management': 'Portfolios',
   exports: 'Exports',
-  'facebook-integration': 'Facebook Integration',
-  'admin-notifications': 'Notifications',
+  'facebook-integration': 'Facebook Pages',
+  'admin-notifications': 'Notifications & Announcements',
   settings: 'Settings',
+  'audit-log': 'Audit Log',
   'report-details': 'Report Details',
   'profile-settings': 'Profile Settings',
 };
@@ -71,6 +75,7 @@ export function AppShell({
 }) {
   const {
     currentUser,
+    data,
     route,
     navigate,
     logout,
@@ -84,6 +89,14 @@ export function AppShell({
   if (!currentUser) return <>{children}</>;
 
   const isAdmin = currentUser.role === 'admin';
+  const orgName = data.settings.organizationName || 'INSPIRE FACEBOOK';
+  const orgLogo = isSafeHttpUrl(data.settings.logoUrl) ? data.settings.logoUrl : '';
+  const orgInitials = orgName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() ?? '')
+    .join('') || 'IF';
 
   const memberNav: NavItem[] = [
     { id: 'member-dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -97,17 +110,17 @@ export function AppShell({
   ];
 
   const adminNav: NavItem[] = [
-    { id: 'admin-dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'admin-reports', label: 'Daily Reports', icon: ClipboardList },
-    { id: 'team-members', label: 'Team Members', icon: Users },
-    { id: 'daily-targets', label: 'Daily Targets', icon: Target },
-    { id: 'performance-analytics', label: 'Analytics', icon: BarChart3 },
-    { id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
+    { id: 'admin-dashboard', label: 'Overview', icon: LayoutDashboard },
+    { id: 'team-members', label: 'Team', icon: Users },
+    { id: 'admin-reports', label: 'Reports', icon: ClipboardList },
+    { id: 'daily-targets', label: 'Targets & Weights', icon: Target },
     { id: 'portfolio-management', label: 'Portfolios', icon: FolderKanban },
+    { id: 'performance-analytics', label: 'Analytics & Rank', icon: BarChart3 },
+    { id: 'admin-notifications', label: 'Announcements', icon: Bell, badge: unreadNotificationCount },
+    { id: 'settings', label: 'Settings', icon: Settings },
+    { id: 'audit-log', label: 'Audit Log', icon: ShieldCheck },
     { id: 'exports', label: 'Exports', icon: FileBarChart2 },
     { id: 'facebook-integration', label: 'Facebook Pages', icon: Share2 },
-    { id: 'admin-notifications', label: 'Notifications', icon: Bell, badge: unreadNotificationCount },
-    { id: 'settings', label: 'Admin Control Center', icon: Settings },
   ];
 
   const navItems = isAdmin ? adminNav : memberNav;
@@ -149,12 +162,20 @@ export function AppShell({
             onClick={() => handleNav(isAdmin ? 'admin-dashboard' : 'member-dashboard')}
             className="flex items-center gap-2.5 min-w-0 cursor-pointer text-left"
           >
-            <div className="w-8 h-8 rounded-lg bg-[#172554] text-white flex items-center justify-center font-display font-extrabold text-xs tracking-tight shrink-0">
-              IF
-            </div>
+            {orgLogo ? (
+              <img
+                src={orgLogo}
+                alt={orgName}
+                className="w-8 h-8 rounded-lg object-cover border border-[#E2E8F0] shrink-0"
+              />
+            ) : (
+              <div className="w-8 h-8 rounded-lg bg-[#172554] text-white flex items-center justify-center font-display font-extrabold text-xs tracking-tight shrink-0">
+                {orgInitials}
+              </div>
+            )}
             {!sidebarCollapsed ? (
               <span className="font-display text-sm font-extrabold tracking-tight text-[#172554] whitespace-nowrap truncate">
-                INSPIRE FACEBOOK
+                {orgName}
               </span>
             ) : null}
           </button>
@@ -168,7 +189,8 @@ export function AppShell({
               route === item.id ||
               (item.id === 'admin-reports' && (route === 'report-review' || route === 'report-details')) ||
               (item.id === 'previous-reports' && (route === 'report-details' || route === 'report-preview')) ||
-              (item.id === 'team-members' && route === 'member-details');
+              (item.id === 'team-members' && route === 'member-details') ||
+              (item.id === 'performance-analytics' && route === 'leaderboard');
 
             return (
               <button
@@ -251,9 +273,14 @@ export function AppShell({
           />
           <aside className="relative w-72 max-w-[85vw] bg-white h-full shadow-xl flex flex-col">
             <div className="h-16 px-4 border-b border-[#E2E8F0] flex items-center justify-between">
-              <span className="font-display text-sm font-extrabold text-[#172554]">
-                INSPIRE FACEBOOK
-              </span>
+              <div className="flex items-center gap-2 min-w-0">
+                {orgLogo ? (
+                  <img src={orgLogo} alt={orgName} className="w-7 h-7 rounded-md object-cover border border-[#E2E8F0] shrink-0" />
+                ) : null}
+                <span className="font-display text-sm font-extrabold text-[#172554] truncate">
+                  {orgName}
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}

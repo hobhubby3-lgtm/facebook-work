@@ -197,16 +197,37 @@ create table if not exists public.workspace_settings (
   id int primary key check (id = 1),
   organization_name text not null default 'INSPIRE FACEBOOK',
   tagline text not null default 'CREATE • TRACK • GROW',
+  logo_url text not null default '',
+  logo_path text,
   timezone text not null default 'Asia/Karachi',
   max_image_mb int not null default 5 check (max_image_mb between 1 and 25),
   max_video_mb int not null default 50 check (max_video_mb between 5 and 500),
   allow_edit_while_submitted boolean not null default true,
   max_backdate_days int not null default 0 check (max_backdate_days between 0 and 365),
+  report_form_fields jsonb not null default '[]'::jsonb,
   meta_app_connected boolean not null default false,
   updated_at timestamptz not null default now()
 );
 
+-- Safe migrations for existing installations
+alter table public.workspace_settings add column if not exists logo_url text not null default '';
+alter table public.workspace_settings add column if not exists logo_path text;
+alter table public.workspace_settings add column if not exists report_form_fields jsonb not null default '[]'::jsonb;
+
 insert into public.workspace_settings (id) values (1) on conflict (id) do nothing;
+
+create table if not exists public.announcements (
+  id uuid primary key default gen_random_uuid(),
+  title text not null check (char_length(trim(title)) between 2 and 160),
+  message text not null check (char_length(trim(message)) between 2 and 4000),
+  priority text not null default 'normal' check (priority in ('normal', 'important', 'urgent')),
+  target_audience text not null default 'all' check (target_audience in ('all', 'members', 'admins')),
+  is_pinned boolean not null default false,
+  created_by uuid references public.profiles(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists idx_announcements_created on public.announcements (is_pinned desc, created_at desc);
 
 -- Seed default scoring weights (configuration constants, not sample work data)
 insert into public.scoring_weights (activity_type, weight) values
@@ -269,6 +290,15 @@ begin
     new.role := old.role;
     new.status := old.status;
     new.email := old.email;
+  end if;
+  -- Prevent active admins from accidentally locking themselves out
+  if tg_op = 'UPDATE' and auth.uid() = old.id and old.role = 'admin' and auth.role() = 'authenticated' then
+    if new.role <> 'admin' then
+      raise exception 'Admins cannot remove their own admin role';
+    end if;
+    if new.status <> 'active' then
+      raise exception 'Admins cannot deactivate their own account';
+    end if;
   end if;
   return new;
 end;
@@ -333,7 +363,7 @@ begin
     new.reviewed_by := null;
     new.reviewed_at := null;
     new.submitted_at := case when new.status = 'submitted' then now() end;
-    if new.report_date > (now() at time zone 'Asia/Karachi')::date then
+    if new.report_date > (now() at time zone coalesce((select timezone from public.workspace_settings where id = 1), 'Asia/Karachi'))::date then
       raise exception 'Report date cannot be in the future';
     end if;
   end if;
@@ -393,6 +423,181 @@ drop trigger if exists notify_report_events on public.daily_reports;
 create trigger notify_report_events after insert or update on public.daily_reports
 for each row execute function public.notify_report_events();
 
+-- Notify targeted active users when an admin creates an announcement
+create or replace function public.notify_announcement_created()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  recipient record;
+begin
+  for recipient in
+    select id from public.profiles
+    where status = 'active'
+      and (
+        new.target_audience = 'all'
+        or (new.target_audience = 'members' and role = 'member')
+        or (new.target_audience = 'admins' and role = 'admin')
+      )
+  loop
+    insert into public.notifications (user_id, title, message, category, related_route, related_id)
+    values (
+      recipient.id,
+      'Announcement: ' || new.title,
+      left(new.message, 320),
+      'announcement',
+      'notifications',
+      new.id::text
+    );
+  end loop;
+  return new;
+end;
+$$;
+
+drop trigger if exists notify_announcement_created on public.announcements;
+create trigger notify_announcement_created after insert on public.announcements
+for each row execute function public.notify_announcement_created();
+
+-- Automatic append-only audit log for every admin action across core tables
+create or replace function public.write_admin_audit()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  v_actor_id uuid;
+  v_actor_name text;
+  v_action text;
+  v_entity_type text;
+  v_entity_id text;
+  v_details text;
+begin
+  v_actor_id := auth.uid();
+  if v_actor_id is null or not public.is_admin() then
+    return coalesce(new, old);
+  end if;
+
+  select full_name into v_actor_name from public.profiles where id = v_actor_id;
+  v_actor_name := coalesce(nullif(v_actor_name, ''), 'Admin');
+
+  if tg_table_name = 'workspace_settings' then
+    v_entity_type := 'settings';
+    v_entity_id := '1';
+    v_action := 'Updated workspace settings';
+    v_details := 'Org: ' || coalesce(new.organization_name, '') || ' · TZ: ' || coalesce(new.timezone, '') || ' · Limits: ' || coalesce(new.max_image_mb::text, '') || 'MB/' || coalesce(new.max_video_mb::text, '') || 'MB';
+  elsif tg_table_name = 'daily_targets' then
+    v_entity_type := 'target';
+    v_entity_id := coalesce(new.id::text, old.id::text);
+    if tg_op = 'DELETE' then
+      v_action := 'Deleted daily target';
+      v_details := old.activity_type || ' (was ' || old.target_count::text || ')';
+    else
+      v_action := case when tg_op = 'INSERT' then 'Created daily target' else 'Updated daily target' end;
+      v_details := new.activity_type || ' = ' || new.target_count::text || ' (effective ' || new.effective_date::text || ')';
+    end if;
+  elsif tg_table_name = 'scoring_weights' then
+    v_entity_type := 'weight';
+    v_entity_id := coalesce(new.activity_type, old.activity_type);
+    if tg_op = 'DELETE' then
+      v_action := 'Deleted scoring weight';
+      v_details := old.activity_type;
+    else
+      v_action := case when tg_op = 'INSERT' then 'Created scoring weight' else 'Updated scoring weight' end;
+      v_details := new.activity_type || ' = ' || new.weight::text;
+    end if;
+  elsif tg_table_name = 'announcements' then
+    v_entity_type := 'announcement';
+    v_entity_id := coalesce(new.id::text, old.id::text);
+    if tg_op = 'DELETE' then
+      v_action := 'Deleted announcement';
+      v_details := old.title;
+    else
+      v_action := case when tg_op = 'INSERT' then 'Published announcement' else 'Updated announcement' end;
+      v_details := new.title || ' [' || new.priority || ' → ' || new.target_audience || ']';
+    end if;
+  elsif tg_table_name = 'portfolio_items' then
+    v_entity_type := 'portfolio';
+    v_entity_id := coalesce(new.id::text, old.id::text);
+    if tg_op = 'DELETE' then
+      v_action := 'Deleted portfolio item';
+      v_details := old.project_name;
+    else
+      v_action := case when tg_op = 'INSERT' then 'Created portfolio item' else 'Updated portfolio item' end;
+      v_details := new.project_name || ' [' || new.status || ']';
+    end if;
+  elsif tg_table_name = 'connected_facebook_pages' then
+    v_entity_type := 'facebook';
+    v_entity_id := coalesce(new.id::text, old.id::text);
+    if tg_op = 'DELETE' then
+      v_action := 'Removed Facebook page';
+      v_details := old.page_name;
+    else
+      v_action := case when tg_op = 'INSERT' then 'Added Facebook page' else 'Updated Facebook page' end;
+      v_details := new.page_name || ' (' || new.page_id || ')';
+    end if;
+  elsif tg_table_name = 'profiles' and tg_op = 'UPDATE' then
+    if new.role is not distinct from old.role
+       and new.status is not distinct from old.status
+       and new.full_name is not distinct from old.full_name
+       and new.title is not distinct from old.title
+       and new.phone is not distinct from old.phone then
+      return new;
+    end if;
+    v_entity_type := 'member';
+    v_entity_id := new.id::text;
+    v_action := case
+      when new.status <> old.status then 'Changed member status to ' || new.status
+      when new.role <> old.role then 'Changed member role to ' || new.role
+      else 'Updated member profile'
+    end;
+    v_details := new.full_name || ' (' || new.email || ') · role=' || new.role || ' · status=' || new.status;
+  elsif tg_table_name = 'daily_reports' and tg_op = 'UPDATE' then
+    if new.status not in ('under_review', 'approved', 'changes_requested')
+       or (new.status is not distinct from old.status and new.feedback is not distinct from old.feedback) then
+      return new;
+    end if;
+    v_entity_type := 'report';
+    v_entity_id := new.id::text;
+    v_action := 'Reviewed report → ' || new.status;
+    v_details := new.report_code || coalesce(' · ' || nullif(left(new.feedback, 140), ''), '');
+  else
+    return coalesce(new, old);
+  end if;
+
+  insert into public.audit_logs (actor_id, actor_name, action, entity_type, entity_id, details)
+  values (v_actor_id, v_actor_name, v_action, v_entity_type, v_entity_id, v_details);
+
+  return coalesce(new, old);
+end;
+$$;
+
+drop trigger if exists aud_ws_trigger on public.workspace_settings;
+create trigger aud_ws_trigger after update on public.workspace_settings
+for each row execute function public.write_admin_audit();
+
+drop trigger if exists aud_targets_trigger on public.daily_targets;
+create trigger aud_targets_trigger after insert or update or delete on public.daily_targets
+for each row execute function public.write_admin_audit();
+
+drop trigger if exists aud_weights_trigger on public.scoring_weights;
+create trigger aud_weights_trigger after insert or update or delete on public.scoring_weights
+for each row execute function public.write_admin_audit();
+
+drop trigger if exists aud_announcements_trigger on public.announcements;
+create trigger aud_announcements_trigger after insert or update or delete on public.announcements
+for each row execute function public.write_admin_audit();
+
+drop trigger if exists aud_portfolio_trigger on public.portfolio_items;
+create trigger aud_portfolio_trigger after insert or update or delete on public.portfolio_items
+for each row execute function public.write_admin_audit();
+
+drop trigger if exists aud_fb_pages_trigger on public.connected_facebook_pages;
+create trigger aud_fb_pages_trigger after insert or update or delete on public.connected_facebook_pages
+for each row execute function public.write_admin_audit();
+
+drop trigger if exists aud_profiles_trigger on public.profiles;
+create trigger aud_profiles_trigger after update on public.profiles
+for each row execute function public.write_admin_audit();
+
+drop trigger if exists aud_reports_review_trigger on public.daily_reports;
+create trigger aud_reports_review_trigger after update on public.daily_reports
+for each row execute function public.write_admin_audit();
+
 -- -----------------------------------------------------------------------------
 -- 7. ENABLE ROW LEVEL SECURITY ON EVERY TABLE
 -- -----------------------------------------------------------------------------
@@ -405,6 +610,7 @@ alter table public.portfolio_items enable row level security;
 alter table public.daily_targets enable row level security;
 alter table public.scoring_weights enable row level security;
 alter table public.notifications enable row level security;
+alter table public.announcements enable row level security;
 alter table public.facebook_connections enable row level security;
 alter table public.connected_facebook_pages enable row level security;
 alter table public.audit_logs enable row level security;
@@ -544,6 +750,26 @@ drop policy if exists notif_insert_admin on public.notifications;
 create policy notif_insert_admin on public.notifications for insert to authenticated
   with check (public.is_admin());
 
+-- announcements (admins full CRUD; active members read targeted announcements)
+drop policy if exists ann_read on public.announcements;
+create policy ann_read on public.announcements for select to authenticated
+  using (
+    public.is_admin()
+    or (public.is_active() and target_audience in ('all', 'members'))
+  );
+
+drop policy if exists ann_insert_admin on public.announcements;
+create policy ann_insert_admin on public.announcements for insert to authenticated
+  with check (public.is_admin());
+
+drop policy if exists ann_update_admin on public.announcements;
+create policy ann_update_admin on public.announcements for update to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists ann_delete_admin on public.announcements;
+create policy ann_delete_admin on public.announcements for delete to authenticated
+  using (public.is_admin());
+
 -- facebook_connections (admin & server only)
 drop policy if exists fbc_admin on public.facebook_connections;
 create policy fbc_admin on public.facebook_connections for all to authenticated
@@ -558,7 +784,7 @@ drop policy if exists fbp_admin on public.connected_facebook_pages;
 create policy fbp_admin on public.connected_facebook_pages for all to authenticated
   using (public.is_admin()) with check (public.is_admin());
 
--- audit_logs (admin reads; service_role writes or admin logs)
+-- audit_logs (strictly append-only: admin reads & inserts; NO update/delete policies)
 drop policy if exists aud_read_admin on public.audit_logs;
 create policy aud_read_admin on public.audit_logs for select to authenticated
   using (public.is_admin());
@@ -632,3 +858,24 @@ create policy avatars_write on storage.objects for insert to authenticated
 drop policy if exists avatars_update on storage.objects;
 create policy avatars_update on storage.objects for update to authenticated
   using (bucket_id = 'avatars' and (((storage.foldername(name))[1] = auth.uid()::text and public.is_active()) or public.is_admin()));
+
+-- brand bucket (public read for login/header logo; strictly admin-only write)
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('brand', 'brand', true, 2097152, array['image/png', 'image/jpeg', 'image/webp'])
+on conflict (id) do update set public = true, file_size_limit = 2097152, allowed_mime_types = array['image/png', 'image/jpeg', 'image/webp'];
+
+drop policy if exists brand_read on storage.objects;
+create policy brand_read on storage.objects for select to public
+  using (bucket_id = 'brand');
+
+drop policy if exists brand_write_admin on storage.objects;
+create policy brand_write_admin on storage.objects for insert to authenticated
+  with check (bucket_id = 'brand' and public.is_admin());
+
+drop policy if exists brand_update_admin on storage.objects;
+create policy brand_update_admin on storage.objects for update to authenticated
+  using (bucket_id = 'brand' and public.is_admin());
+
+drop policy if exists brand_delete_admin on storage.objects;
+create policy brand_delete_admin on storage.objects for delete to authenticated
+  using (bucket_id = 'brand' and public.is_admin());
