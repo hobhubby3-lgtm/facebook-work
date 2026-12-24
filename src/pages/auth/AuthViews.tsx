@@ -9,6 +9,7 @@ export function AuthViews() {
     navigate,
     login,
     registerMember,
+    resendSignupConfirmation,
     requestPasswordReset,
     completePasswordUpdate,
     supabaseConfigured,
@@ -26,6 +27,7 @@ export function AuthViews() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [signupComplete, setSignupComplete] = useState(false);
+  const [needsEmailConfirmation, setNeedsEmailConfirmation] = useState(false);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,8 +45,16 @@ export function AuthViews() {
     const res = await registerMember(fullName, email, password);
     setBusy(false);
     if (!res.ok) { setError(res.error); return; }
-    setSignupComplete(true); setPassword('');
-    setNotice(res.needsEmailConfirmation ? 'Account saved. Verify your email using the confirmation link, then return here to sign in.' : 'Account created successfully. You can now sign in.');
+    setSignupComplete(true); setPassword(''); setNeedsEmailConfirmation(res.needsEmailConfirmation);
+    setNotice(res.needsEmailConfirmation ? 'Account saved, but email confirmation is still required before sign-in. Check your inbox and spam folder, or resend the confirmation email below.' : 'Account created successfully. You can now sign in.');
+  };
+
+  const handleResendConfirmation = async () => {
+    setError(null); setNotice(null); setBusy(true);
+    const res = await resendSignupConfirmation(email);
+    setBusy(false);
+    if (!res.ok) { setError(res.error); return; }
+    setNotice('Confirmation email requested. Check your inbox and spam folder. If it does not arrive, the Supabase project email provider may need SMTP setup.');
   };
 
   const handleRequestReset = async (e: React.FormEvent) => {
@@ -166,6 +176,11 @@ export function AuthViews() {
                   <span>{visibleError}</span>
                 </div>
               ) : null}
+              {visibleError?.toLowerCase().includes('not confirmed') || visibleError?.toLowerCase().includes('email_not_confirmed') ? (
+                <button type="button" onClick={handleResendConfirmation} disabled={busy || !email.trim()} className="mt-3 text-xs font-semibold text-[#2563EB] hover:underline disabled:opacity-50">
+                  {busy ? 'Sending confirmation...' : 'Resend confirmation email'}
+                </button>
+              ) : null}
 
               <form onSubmit={handleLogin} className="mt-6 flex flex-col gap-4">
                 <div>
@@ -248,7 +263,12 @@ export function AuthViews() {
                   <div><label htmlFor="signup-password" className="block text-xs font-semibold text-[#1E293B] mb-1.5">Create Password</label><input id="signup-password" type="password" required minLength={8} autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 8 characters" className="w-full h-11 px-3 rounded-lg border border-[#E2E8F0] text-sm focus:border-[#2563EB] outline-none" /></div>
                   <Button type="submit" size="lg" className="w-full" disabled={busy || !supabaseConfigured}>{busy ? 'Creating account...' : 'Create Team Account'}</Button>
                 </form>
-              ) : <Button type="button" size="lg" className="w-full mt-5" onClick={() => { setSignupComplete(false); setNotice(null); navigate('login'); }}>Go to Sign In</Button>}
+              ) : (
+                <div className="mt-5 flex flex-col gap-3">
+                  {needsEmailConfirmation ? <Button type="button" size="lg" variant="outline" className="w-full" disabled={busy || !email.trim()} onClick={handleResendConfirmation}>{busy ? 'Sending...' : 'Resend Confirmation Email'}</Button> : null}
+                  <Button type="button" size="lg" className="w-full" onClick={() => { setSignupComplete(false); setNotice(null); navigate('login'); }}>Go to Sign In</Button>
+                </div>
+              )}
               <p className="text-[11px] text-[#64748B] mt-6 pt-5 border-t border-[#E2E8F0] leading-relaxed">This form only creates Member accounts. Admin permissions cannot be selected during sign-up.</p>
             </>
           ) : null}
