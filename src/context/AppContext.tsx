@@ -108,6 +108,7 @@ interface AppContextValue {
   // Auth
   login: (email: string, password: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   registerMember: (fullName: string, email: string, password: string) => Promise<{ ok: true; needsEmailConfirmation: boolean } | { ok: false; error: string }>;
+  resendSignupConfirmation: (email: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   logout: () => Promise<void>;
   requestPasswordReset: (email: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   completePasswordUpdate: (newPassword: string) => Promise<{ ok: true } | { ok: false; error: string }>;
@@ -478,6 +479,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setIsRecoveryMode(false); setSessionUserId(authData.user.id);
       }
       return { ok: true, needsEmailConfirmation: !authData.session };
+    },
+    []
+  );
+
+  const resendSignupConfirmation = useCallback(
+    async (email: string): Promise<{ ok: true } | { ok: false; error: string }> => {
+      if (!supabase) return { ok: false, error: 'Supabase is not configured.' };
+      const { error } = await supabase.auth.resend({ type: 'signup', email: email.trim().toLowerCase(), options: { emailRedirectTo: window.location.origin + '/team' } });
+      if (error) return { ok: false, error: error.message };
+      return { ok: true };
     },
     []
   );
@@ -994,6 +1005,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         getRevisionsForReport,
         login,
         registerMember,
+        resendSignupConfirmation,
         logout,
         requestPasswordReset,
         completePasswordUpdate,
